@@ -8,6 +8,7 @@ FITLY_COOKIE_SECURE=1 запрещает отправку cookie по HTTP, и �
 import importlib
 import os
 import sys
+from unittest.mock import patch
 
 os.environ["FITLY_SKIP_DOTENV"] = "1"
 for _name in list(os.environ):
@@ -22,3 +23,8 @@ os.environ["FITLY_DISABLE_RATE_LIMITS"] = "1"
 # настройки до очистки. Пересчитываем их уже из чистого окружения.
 if "fitly.config" in sys.modules:
     importlib.reload(sys.modules["fitly.config"])
+
+
+def local_fallback(test):
+    """Сценарии с разрешённым резервом. Не подменяем ИИ, правила и HTTP-обработчики."""
+    return patch("fitly.config.ALLOW_LOCAL_FALLBACK", True)(test)

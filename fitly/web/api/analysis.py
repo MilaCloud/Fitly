@@ -33,6 +33,11 @@ def complete_analysis(handler, resume, vacancy, uploaded_documents=None):
     except api_client.APIClientError as exc:
         raise HttpError(503, api_client.PUBLIC_UNAVAILABLE_MESSAGE) from exc
 
+    if result.get("error"):
+        # Без матрицы нет балла и связанной карточки, но качество можно показать.
+        handler.send_json(result, 422)
+        return
+
     # Анализ и карточка создаются одной транзакцией: нельзя получить сохранённый
     # анализ без вакансии в трекере или карточку без связанного анализа.
     job_title, job_company = tracker.tracker_fields_from_vacancy(vacancy)

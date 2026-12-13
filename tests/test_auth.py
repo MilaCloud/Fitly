@@ -284,6 +284,7 @@ class AuthApiTests(unittest.TestCase):
         alice_jobs = self.alice.json("/api/tracker/jobs")[1]["jobs"]
         self.assertNotIn(job_id, [job["id"] for job in alice_jobs])
 
+    @tests.local_fallback
     def test_analysis_and_history_are_private(self):
         resume = "Python разработчик. Опыт работы с SQL, PostgreSQL, Docker и Git. Делал REST API на Flask и писал тесты."
         vacancy = "Вакансия: Backend-разработчик\nКомпания: Private Co\nТребования: Python, SQL, Docker, Git, опыт REST API."
@@ -299,6 +300,7 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(self.alice.json("/api/tracker/jobs/%s/requirements" % job_id)[0], 200)
         self.assertEqual(self.bob.json("/api/tracker/jobs/%s/requirements" % job_id)[0], 404)
 
+    @tests.local_fallback
     def test_interview_session_belongs_to_its_owner(self):
         status, started = self.alice.json("/api/interview/start", "POST", {"requirements": REQUIREMENTS})
         self.assertEqual(status, 200, started)
@@ -320,6 +322,7 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(payload["next_actions"][0]["kind"], "first_analysis")
         self.assertEqual(Client(self.base_url).json("/api/dashboard")[0], 401)
 
+    @tests.local_fallback
     def test_dashboard_counts_only_own_data(self):
         owner = self.make_user("dash-owner@example.com")
         stranger = self.make_user("dash-stranger@example.com")

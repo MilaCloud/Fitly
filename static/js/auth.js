@@ -1,6 +1,6 @@
 /* Авторизация на страницах продукта:
    1) показывает в шапке имя пользователя и одну кнопку «Выйти» или «Войти»;
-   2) любой ответ API 401 (сессия истекла) ведёт на страницу входа. */
+   2) ответ API 401 ведёт на страницу входа, кроме импорта с несохранённым текстом. */
 (function () {
 "use strict";
 var LOGIN_URL = "/login.html";
@@ -16,7 +16,7 @@ window.fetch = function (input, init) {
   return originalFetch(input, init).then(function (response) {
     var url = typeof input === "string" ? input : (input && input.url) || "";
     var isAuthCall = url.indexOf("/api/auth/") !== -1;
-    if (response.status === 401 && url.indexOf("/api/") !== -1 && !isAuthCall) goToLogin();
+    if (response.status === 401 && url.indexOf("/api/") !== -1 && !isAuthCall && url !== "/api/hh/vacancy") goToLogin();
     return response;
   });
 };

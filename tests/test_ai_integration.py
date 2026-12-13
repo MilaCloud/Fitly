@@ -6,6 +6,7 @@ from fitly import analysis
 from fitly.interview import InterviewSessionManager
 
 
+@tests.local_fallback
 class VacancyAnalysisAITests(unittest.TestCase):
     @patch("fitly.api_client.is_configured", return_value=True)
     @patch("fitly.api_client.model_name", return_value="test-model")
@@ -127,6 +128,7 @@ class InterviewAITests(unittest.TestCase):
         {"requirement_index": 0, "question": "Опишите ваш типичный процесс проверки запроса.", "kind": "problem_solving"},
         {"requirement_index": 0, "question": "Какой результат вы получили при оптимизации PostgreSQL?", "kind": "results"},
     ]})
+    @tests.local_fallback
     def test_generic_ai_questions_are_rejected_for_specific_fallback(self, _complete, _configured):
         manager = InterviewSessionManager()
         session = manager.start_session(["SQL и PostgreSQL"])
@@ -135,6 +137,7 @@ class InterviewAITests(unittest.TestCase):
         self.assertIn("HAVING", session["question"])
 
     @patch("fitly.api_client.is_configured", return_value=False)
+    @tests.local_fallback
     def test_rule_questions_are_specific_for_sql_and_airflow(self, _configured):
         manager = InterviewSessionManager()
         session = manager.start_session(["SQL и PostgreSQL", "Apache Airflow"])
@@ -153,6 +156,7 @@ class InterviewAITests(unittest.TestCase):
 
     @patch("fitly.api_client.is_configured", return_value=True)
     @patch("fitly.api_client.complete_json", side_effect=Exception("unexpected"))
+    @tests.local_fallback
     def test_question_generation_uses_local_fallback_on_api_error(self, _complete, _configured):
         manager = InterviewSessionManager()
         session = manager.start_session(["Python"])

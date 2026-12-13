@@ -5,6 +5,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -125,7 +126,7 @@ class AnalysisTextPersistenceTests(unittest.TestCase):
     def test_existing_tracker_table_gets_vacancy_text_column(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             db_file = os.path.join(temp_dir, "old.sqlite3")
-            with sqlite3.connect(db_file) as connection:
+            with closing(sqlite3.connect(db_file)) as connection, connection:
                 connection.executescript(
                     """
                     CREATE TABLE tracker_jobs (
@@ -143,7 +144,7 @@ class AnalysisTextPersistenceTests(unittest.TestCase):
                     """
                 )
             database.initialize(db_file)
-            with sqlite3.connect(db_file) as connection:
+            with closing(sqlite3.connect(db_file)) as connection, connection:
                 columns = {row[1] for row in connection.execute("PRAGMA table_info(tracker_jobs)")}
             self.assertIn("vacancy_text", columns)
 

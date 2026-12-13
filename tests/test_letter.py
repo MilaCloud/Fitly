@@ -41,6 +41,7 @@ ROWS = [
 
 
 class LetterBuilderTests(unittest.TestCase):
+    @tests.local_fallback
     def test_letter_uses_only_analysis_facts_and_account_name(self):
         result = letter.generate_letter(job_analysis(ROWS), name="Анна")
         text = result["letter"]
@@ -58,6 +59,7 @@ class LetterBuilderTests(unittest.TestCase):
         self.assertEqual(result["char_count"], len(text))
         self.assertEqual(result["warnings"], [])
 
+    @tests.local_fallback
     def test_gap_can_be_omitted_and_title_overridden(self):
         result = letter.generate_letter(
             job_analysis(ROWS), name="Анна", mention_gap=False,
@@ -67,6 +69,7 @@ class LetterBuilderTests(unittest.TestCase):
         self.assertIn("«Data Engineer» в компании «Другая компания»", result["letter"])
         self.assertIn("хочу развиваться", result["letter"])
 
+    @tests.local_fallback
     def test_no_confirmed_facts_and_no_name_give_warnings(self):
         rows = [{"requirement": "Go", "status": "missing", "weight": 1.0, "evidence": ""}]
         result = letter.generate_letter(job_analysis(rows), name="")
@@ -95,6 +98,7 @@ class LetterBuilderTests(unittest.TestCase):
         self.assertEqual(payload["name"], "Анна")
         self.assertEqual(payload["gap"], "Kubernetes")
 
+    @tests.local_fallback
     def test_ai_failure_falls_back_to_template(self):
         with patch.object(api_client, "is_configured", return_value=True), \
                 patch.object(api_client, "complete_json", side_effect=api_client.APIClientError("нет сети")):
@@ -138,6 +142,7 @@ class LetterApiTests(unittest.TestCase):
         self.assertEqual(status, 200, result)
         return result["tracker_job"]["id"]
 
+    @tests.local_fallback
     def test_letter_is_built_from_saved_analysis(self):
         job_id = self.analysed_job_id()
         status, result = self.anna.json("/api/letter", "POST", {"job_id": job_id})
@@ -150,6 +155,7 @@ class LetterApiTests(unittest.TestCase):
         self.assertEqual(result["job"]["id"], job_id)
         self.assertEqual(result["mode"], "template")
 
+    @tests.local_fallback
     def test_other_users_job_is_not_found(self):
         job_id = self.analysed_job_id()
         status, result = self.bob.json("/api/letter", "POST", {"job_id": job_id})

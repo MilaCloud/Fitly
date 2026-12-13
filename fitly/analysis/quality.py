@@ -1,9 +1,9 @@
-"""Нормализация результатов ИИ-проверки качества резюме.
-
-Пользовательские проверки выполняются только языковой моделью. Локальная
-эвристическая оценка не используется как запасной режим.
-"""
+"""Нормализация ответа ИИ и отдельная оценка по локальным правилам."""
+from collections import Counter
 import re
+
+from .. import api_client, config
+from .text import norm
 
 
 CHECKS = {
@@ -78,10 +78,52 @@ def _assemble_quality(checks, summary, score, mode, notice):
     }
 
 
+_MARKERS = {
+    "water": re.compile(
+        r"\b(?:ответственн(?:ый|ая)|коммуникабельн\w*|стрессоустойчив\w*|целеустремл[её]н\w*|"
+        r"быстро обучаюсь|нацелен\w* на результат|активная жизненная позиция)\b", re.I),
+    "complexity": re.compile(
+        r"\b(?:осуществля\w* деятельность|реализаци\w* мероприятий|в рамках осуществления|"
+        r"в целях обеспечения|производил\w* работы по|посредством осуществления)\b", re.I),
+    "ai_patterns": re.compile(
+        r"\b(?:обладаю (?:обширным|богатым) опытом|внести свой вклад|динамично развивающ\w*|"
+        r"уникальн\w* сочетани\w*|команд\w* профессионалов|в современном мире)\b", re.I),
+}
+
+
+def _rule_evidence(resume):
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|[;\n]+", resume) if s.strip()]
+    counts = Counter(norm(s) for s in sentences if len(s.split()) >= 3)
+    openings = Counter(norm(s).split()[0] for s in sentences if len(s.split()) >= 4)
+    evidence = {key: [] for key in CHECKS}
+    for sentence in sentences:
+        text = norm(sentence)
+        if counts[text] > 1 or openings[text.split()[0]] >= 3:
+            evidence["repetition"].append(sentence[:220])
+        for key, pattern in _MARKERS.items():
+            evidence[key].extend(match.group() for match in pattern.finditer(sentence))
+        if len(sentence.split()) > 30:
+            evidence["complexity"].append(sentence[:220])
+    return evidence
+
+
 def analyze_quality_with_rules(resume, fallback_reason=None):
-    """Отклоняет локальную оценку: проверка качества доступна только через ИИ."""
-    from .. import api_client
-    raise api_client.APIClientError("Проверка качества резюме доступна только через ИИ.")
+    if not config.ALLOW_LOCAL_FALLBACK:
+        raise api_client.APIClientError("Проверка качества резюме доступна только через ИИ.")
+    checks = []
+    for key, matches in _rule_evidence(resume).items():
+        quotes = list(dict.fromkeys(matches))
+        count = len(matches) if key == "repetition" else len(quotes)
+        threshold = 2 if key == "repetition" else 3
+        level = "high" if count >= threshold else "medium" if count else "low"
+        comment = CHECKS[key]["description"] if count else "Явных признаков по этому критерию не найдено."
+        checks.append(_check(key, level, comment, quotes))
+    score = _score_for_checks(checks)
+    summary = "Локальная проверка: критериев с замечаниями — %d из 4." % sum(bool(c["evidence"]) for c in checks)
+    notice = "Стилистические признаки не являются доказательством использования ИИ."
+    if fallback_reason:
+        notice = f"{fallback_reason} Выполнена резервная проверка по правилам. {notice}"
+    return _assemble_quality(checks, summary, score, "rules", notice)
 
 
 def normalize_ai_quality(raw_quality, resume):

@@ -13,6 +13,7 @@ class InterviewSessionTests(unittest.TestCase):
             {"requirement": "Docker", "status": "missing", "weight": 1.5},
         ]
 
+    @tests.local_fallback
     def test_session_has_four_unique_questions(self):
         session = self.manager.start_session(self.requirements)
         seen = [session["question"]]
@@ -29,6 +30,7 @@ class InterviewSessionTests(unittest.TestCase):
         self.assertEqual(len(seen), 4)
         self.assertEqual(len(set(seen)), 4)
 
+    @tests.local_fallback
     def test_result_is_returned_after_fourth_answer(self):
         session = self.manager.start_session(self.requirements)
         session_id = session["session_id"]
@@ -43,6 +45,7 @@ class InterviewSessionTests(unittest.TestCase):
         self.assertEqual(final["result"]["summary"]["total_questions"], 4)
         self.assertIn("score", final["result"])
 
+    @tests.local_fallback
     def test_skipped_question_counts_and_session_cannot_loop(self):
         session = self.manager.start_session(self.requirements)
         session_id = session["session_id"]

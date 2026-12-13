@@ -195,6 +195,7 @@ async function startInterview() {
         });
         var data = await response.json();
         if (!response.ok || data.error) throw new Error(data.error || "Не удалось начать тренировку.");
+        document.getElementById("questionSource").textContent = data.notice || "";
         sessionId = data.session_id;
         totalQuestions = Number(data.total_questions || 4);
         setupPanel.hidden = true;
@@ -212,7 +213,7 @@ async function startInterview() {
 function renderAnswerFeedback(item) {
     feedback.classList.add("is-shown");
     var score = Number(item.score || 0);
-    var sourceLabel = item.evaluation_mode === "ai" ? " · ИИ" : "";
+    var sourceLabel = item.evaluation_mode === "ai" ? " · ИИ" : " · Локально";
     document.getElementById("feedbackTitle").textContent =
         (item.level || "Ответ проверен") + " · " + score + "/100" + sourceLabel;
     document.getElementById("feedbackText").textContent = item.feedback || "Ответ сохранён.";

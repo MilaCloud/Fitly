@@ -6,20 +6,23 @@
 использовать отдельно и покрывать тестами. В одной сессии задаётся ровно
 четыре разных вопроса. После ответа на четвёртый вопрос сессия завершается.
 
-Вопросы и оценки ответов формируются только языковой моделью rout.my.
-Если ИИ недоступен или не настроен, операция останавливается с нейтральной ошибкой.
+По умолчанию требуется ИИ. Если разрешён резерв, сессия может начаться
+с локальными вопросами. Начатая ИИ-сессия не меняет режим при сбое.
 Это учебная обратная связь, а не автоматическое решение о найме.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
 import uuid
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import api_client
+from . import api_client, config, interview_rules
+
+logger = logging.getLogger(__name__)
 
 QUESTIONS_PER_SESSION = 4
 SESSION_TTL_SECONDS = 60 * 60
@@ -50,7 +53,7 @@ _MULTI_TASK_QUESTION_RE = re.compile(
     re.I,
 )
 _TECHNICAL_QUESTION_CUE_RE = re.compile(
-    r"в\s+ч[её]м\s+разниц|чем\s+.{1,55}?\s+отлича|что\s+такое|как\s+работает|"
+    r"в\s+ч[её]м\s+разниц|чем\s+(?:.{1,55}?\s+)?отлича|как\s+.{1,55}?\s+отличается от|что\s+такое|как\s+работает|"
     r"что\s+(?:произойд[её]т|будет|верн[её]т|попад[её]т|получится)|"
     r"для\s+чего|зачем|когда|сколько|какова\s+роль|какой\s+основной|каким\s+образом|"
     r"почему|при\s+каких\s+услов|в\s+каком\s+случа|"
@@ -73,6 +76,18 @@ def _is_concrete_question(question: str) -> bool:
         and not _MULTI_TASK_QUESTION_RE.search(clean)
         and _TECHNICAL_QUESTION_CUE_RE.search(clean)
     )
+
+
+def _single_focus(text: str) -> str:
+    """Оставляем только самостоятельный первый вопрос, не ослабляя его проверку."""
+    if len(text) > 180 or len(text.split()) > 24 or not text.endswith("?"):
+        return text
+    if text.count("?") != 1 or _GENERIC_SOFT_SKILL_RE.search(text):
+        return text
+    parts = re.split(r"\s+и (?:что|в каком случае)\b", text, maxsplit=1, flags=re.I)
+    if len(parts) == 2:
+        return parts[0].rstrip(", ") + "?"
+    return text
 
 
 def _normalise(value: Any) -> str:
@@ -156,6 +171,7 @@ def _make_questions_with_ai(requirements: List[Dict[str, Any]], session_number: 
             if requirement_index < 0 or requirement_index >= len(requirements):
                 raise api_client.APIClientError("Вопрос ссылается на неизвестное требование.")
             question_text = re.sub(r"\s+", " ", str(item.get("question") or "")).strip()
+            question_text = _single_focus(question_text)
             key = _normalise(question_text)
             if key in seen or not _is_concrete_question(question_text):
                 raise api_client.APIClientError("Модель вернула общий или поведенческий вопрос вместо технического.")
@@ -308,8 +324,16 @@ class InterviewSessionManager:
             self._session_counter += 1
             session_number = self._session_counter - 1
 
-        api_client.require_configured()
-        questions, ai_questions, api_warning = _make_questions_with_ai(cleaned, session_number)
+        try:
+            api_client.require_configured()
+            questions, ai_questions, api_warning = _make_questions_with_ai(cleaned, session_number)
+        except api_client.APIClientError:
+            if not config.ALLOW_LOCAL_FALLBACK:
+                raise
+            logger.warning("Не удалось получить корректные вопросы ИИ, используется локальная тренировка.")
+            questions = interview_rules.make_questions(cleaned, QUESTION_KINDS)
+            ai_questions = False
+            api_warning = "Используются резервные вопросы. Оценивается структура ответа, а не точность фактов."
 
         with self._lock:
             self._trim_user_sessions(user_id)
@@ -334,9 +358,9 @@ class InterviewSessionManager:
                 "question_number": 1,
                 "total_questions": QUESTIONS_PER_SESSION,
                 "requirement": questions[0]["requirement"],
-                "ai_enabled": True,
-                "question_source": "ai",
-                "notice": "Вопросы сформированы ИИ.",
+                "ai_enabled": ai_questions,
+                "question_source": "ai" if ai_questions else "rules",
+                "notice": "Вопросы сформированы ИИ." if ai_questions else api_warning,
             }
 
     def submit_answer(self, session_id: str, answer: str = "", skip: bool = False,
@@ -355,20 +379,24 @@ class InterviewSessionManager:
 
             index = session["current_index"]
             question = session["questions"][index]
-            api_client.require_configured()
-            if skip:
-                # Пропуск тоже требует доступного ИИ: при сбое сервиса сессия не продвигается.
-                _evaluate_answer_with_ai("Вопрос пропущен.", question)
-                evaluation = evaluate_answer(answer, question["requirement"], skipped=True)
-                evaluation["evaluation_mode"] = "ai"
+            text = "" if skip else str(answer or "").strip()
+            if session["ai_questions"]:
+                api_client.require_configured()
+                evaluation, _warning = _evaluate_answer_with_ai("Вопрос пропущен." if skip else text, question)
+                if skip:
+                    evaluation = evaluate_answer(text, question["requirement"], skipped=True)
+                    evaluation["evaluation_mode"] = "ai"
+                session["ai_evaluations"] += 1
             else:
-                evaluation, _warning = _evaluate_answer_with_ai(str(answer or "").strip(), question)
-            session["ai_evaluations"] += 1
+                if not config.ALLOW_LOCAL_FALLBACK:
+                    raise api_client.APIClientError("Локальная тренировка отключена.")
+                evaluation = (evaluate_answer(text, question["requirement"], skipped=True)
+                              if skip else interview_rules.evaluate_structure(text, question))
             session["answers"].append({
                 "question_number": index + 1,
                 "question": question["text"],
                 "requirement": question["requirement"],
-                "answer": "" if skip else str(answer or "").strip(),
+                "answer": text,
                 **evaluation,
             })
             session["current_index"] += 1
@@ -376,8 +404,13 @@ class InterviewSessionManager:
             if session["current_index"] == QUESTIONS_PER_SESSION:
                 session["finished"] = True
                 result = self._build_result(session["answers"])
-                result["evaluation_mode"] = "ai"
-                result["notice"] = "Вопросы и оценка ответов сформированы языковой моделью. Балл служит учебной обратной связью, а не решением о найме."
+                result["evaluation_mode"] = "ai" if session["ai_questions"] else "rules"
+                if not session["ai_questions"]:
+                    result["notice"] = "Локальная тренировка: фактическая точность не проверялась."
+                    result["score_method"] = (
+                        "Среднее за четыре ответа. По 25 баллов за связь с темой, развёрнутость, "
+                        "объяснение и пример по текстовым признакам. Пропуск — 0 баллов."
+                    )
                 session["result"] = result
                 self._persist_session(session_id, session)
                 return {
@@ -492,8 +525,6 @@ class InterviewSessionManager:
 
 
 if __name__ == "__main__":
-    import logging
-
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     demo_logger = logging.getLogger("fitly.interview.demo")
     demo_requirements = ["Python", "SQL и PostgreSQL", "Docker", "Командная разработка"]

@@ -1,14 +1,14 @@
 """Анализ резюме через языковую модель с проверкой цитат."""
 import re
 
-from .. import api_client
+from .. import api_client, config
 from .levels import (
     LEVEL_LABELS, LEVEL_ORDER, assess, evidence_kind, is_skill_list as _is_skill_list,
     required_level, stated_level,
 )
 from .requirements import clean_candidate
 from .result import build_analysis_result
-from .quality import normalize_ai_quality
+from .quality import analyze_quality_with_rules, normalize_ai_quality
 from .text import norm
 from .vocabulary import DESIRABLE_MARKERS, MANDATORY_MARKERS
 
@@ -145,7 +145,9 @@ def analyze_with_ai(resume, vacancy):
 
     quality = normalize_ai_quality(response.get("quality"), resume)
     if quality is None:
-        raise api_client.APIClientError("Модель не вернула полную оценку качества резюме.")
+        if not config.ALLOW_LOCAL_FALLBACK:
+            raise api_client.APIClientError("Модель не вернула полную оценку качества резюме.")
+        quality = analyze_quality_with_rules(resume, "Модель не вернула все критерии качества.")
 
     weights = {"required": 1.5, "normal": 1.0, "preferred": 0.75}
     rows = []

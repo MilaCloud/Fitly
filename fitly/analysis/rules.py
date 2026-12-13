@@ -78,7 +78,11 @@ def analyze_requirement(resume, requirement):
     # Показываем лучшее предложение с совпадением. Если навык сначала
     # перечислен в списке, но дальше описан в проекте, выбираем описание проекта.
     evidence_options = []
-    for start_hit, end_hit in hits:
+    # Повторения навыка в одной фразе дают одну цитату, а не копию на каждое слово.
+    previous_end = -1
+    for start_hit, end_hit in sorted(hits):
+        if start_hit < previous_end:
+            continue
         left_candidates = [resume.rfind(mark, 0, start_hit) for mark in (".", "!", "?", ";", "\n")]
         start = max(left_candidates) + 1
         right_candidates = [position for mark in (".", "!", "?", ";", "\n")
@@ -87,6 +91,7 @@ def analyze_requirement(resume, requirement):
         if end <= start:
             start = max(0, start_hit - 100)
             end = min(len(resume), end_hit + 130)
+        previous_end = end
         fragment = re.sub(r"\s+", " ", resume[start:end]).strip()
         evidence_options.append((_evidence_quality(fragment, text), fragment))
     _quality, evidence = max(evidence_options, key=lambda item: item[0])

@@ -421,6 +421,14 @@ a.card--forest h3{color:var(--lime)}
 .fields{align-items:start}
 .fields-aligned>.field{display:grid;grid-template-rows:subgrid;grid-row:span 5;row-gap:0;min-width:0}
 .fields-aligned .field textarea{width:100%}
+.hh-import{margin-bottom:var(--s4)}
+.hh-import-row{display:flex;gap:var(--s2)}
+.hh-import-row input{min-width:0;font-size:14px}
+.hh-import-row .btn{flex:none}
+.hh-import .hint{margin:6px 0 0}
+.hh-import .hint:empty{margin:0}
+.hh-import .hint.is-error{color:var(--risk)}
+@media(max-width:560px){.hh-import-row{flex-direction:column}}
 @supports not (grid-template-rows:subgrid){.fields-aligned .hint{min-height:3.4em}}
 
 /* ---- правки: шапка таблицы, кнопка трекера, выравнивание тренажёра ---- */

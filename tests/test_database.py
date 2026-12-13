@@ -120,6 +120,7 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             database.save_job_document(job["id"], "resume", "resume.pdf", b"not a pdf", "", self.database_file)
 
+    @tests.local_fallback
     def test_interview_session_survives_manager_recreation(self):
         requirements = [
             {"requirement": "Python", "status": "covered", "weight": 1},

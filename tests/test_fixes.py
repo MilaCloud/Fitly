@@ -37,6 +37,7 @@ def rows_by_name(result):
 
 
 class SkillLevelTests(unittest.TestCase):
+    @tests.local_fallback
     def test_postgresql_usage_is_confirmed_without_level_complaint(self):
         result = analysis.analyze(RESUME, VACANCY)
         row = rows_by_name(result)["PostgreSQL"]
@@ -44,6 +45,7 @@ class SkillLevelTests(unittest.TestCase):
         self.assertIn("аналитические запросы в PostgreSQL", row["evidence"])
         self.assertNotIn("уверен", row["reason"].lower())
 
+    @tests.local_fallback
     def test_confident_sql_is_partial_not_assumed_from_one_task(self):
         row = rows_by_name(analysis.analyze(RESUME, VACANCY))["Уверенный SQL"]
         # Раньше «Уверенный SQL» искался как слово «уверенный» и давал missing без цитаты.
@@ -81,6 +83,7 @@ class SkillLevelTests(unittest.TestCase):
         self.assertEqual(levels.evidence_kind("Писал аналитические запросы в PostgreSQL"), "practice")
         self.assertEqual(levels.evidence_kind("Стек: PostgreSQL, Docker"), "mention")
 
+    @tests.local_fallback
     def test_every_row_has_reason(self):
         for row in analysis.analyze(RESUME, VACANCY)["requirements"]:
             self.assertTrue(row["reason"], row)
@@ -88,6 +91,7 @@ class SkillLevelTests(unittest.TestCase):
 
 @patch("fitly.api_client.is_configured", return_value=True)
 @patch("fitly.api_client.model_name", return_value="test-model")
+@tests.local_fallback
 class AIMatrixTests(unittest.TestCase):
     def run_ai(self, rows, resume=RESUME, vacancy=VACANCY):
         with patch("fitly.api_client.complete_json", return_value={"requirements": rows}) as call:
@@ -178,6 +182,7 @@ class InputTextTests(unittest.TestCase):
         self.assertIn("resumeTypedText", script)
 
 
+@tests.local_fallback
 class UnifiedEndpointTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -291,6 +296,7 @@ class ShortLetterTests(unittest.TestCase):
         return {"job": {"id": "a" * 32, "title": "Junior Data Engineer", "company": "ДатаФлоу"},
                 "analysis_id": "b" * 32, "requirements": self.ROWS}
 
+    @tests.local_fallback
     def test_template_letter_is_short_and_has_no_filler(self):
         text = letter.generate_letter(self.job(), name="Иван")["letter"]
         self.assertLessEqual(len(text), 700)
@@ -327,11 +333,13 @@ class ShortLetterTests(unittest.TestCase):
         self.fallback_logged = any("шаблон" in line for line in logs.output)
         return result
 
+    @tests.local_fallback
     def test_long_ai_letter_falls_back_to_template(self):
         result = self.run_ai("Здравствуйте! " + "Очень длинный текст письма. " * 80)
         self.assertEqual(result["mode"], "template")
         self.assertTrue(self.fallback_logged)
 
+    @tests.local_fallback
     def test_ai_letter_with_cliche_falls_back_to_template(self):
         result = self.run_ai("Здравствуйте! Меня зовут Иван, я стрессоустойчив. " + "Факт из резюме. " * 20)
         self.assertEqual(result["mode"], "template")

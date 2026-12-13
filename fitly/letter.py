@@ -1,15 +1,16 @@
 """Сопроводительное письмо по сохранённому анализу вакансии.
 
 Письмо опирается только на факты анализа: подтверждённые требования и цитаты
-из резюме. Текст формируется только языковой моделью; при её недоступности
-операция завершается нейтральной ошибкой. Формулировки нейтральны по роду.
+из резюме. Шаблон доступен только при разрешённом локальном резерве.
 """
+import logging
 import re
 
-from . import api_client
+from . import api_client, config
 from .tracker import DEFAULT_COMPANY
 
 
+logger = logging.getLogger(__name__)
 TONES = ("business", "motivated")
 MAX_EVIDENCE_ITEMS = 3
 MAX_EVIDENCE_LENGTH = 220
@@ -104,6 +105,25 @@ def select_facts(requirements):
     return {"confirmed": confirmed, "partial": partial, "gap": gap, "stats": stats}
 
 
+def build_template_letter(title, company, facts, name="", tone="business", mention_gap=True):
+    target = f"на вакансию «{title}»" if title else "на вашу вакансию"
+    if company and company != DEFAULT_COMPANY:
+        target += f" в компании «{company}»"
+    parts = ["Здравствуйте!", f"Откликаюсь {target}."]
+    evidence = dict.fromkeys(item["evidence"] for item in facts["confirmed"] + facts["partial"])
+    if evidence:
+        parts.append(" ".join(evidence))
+    if mention_gap and facts["gap"]:
+        parts.append(f"В моём резюме пока нет подтверждения по требованию «{facts['gap']}».")
+    closing = "Предлагаю обсудить задачи на собеседовании."
+    if tone == "motivated":
+        closing = "Мне интересна эта роль, хочу развиваться в этом направлении. " + closing
+    parts.append(closing)
+    signature = _clean(name, 160)
+    parts.append("С уважением,\n" + signature if signature else "С уважением.")
+    return "\n\n".join(parts)
+
+
 def _ai_letter(title, company, facts, name, tone, mention_gap):
     payload = {
         "vacancy_title": title,
@@ -133,8 +153,7 @@ def _validate_ai_letter(letter):
 
 
 def generate_letter(job_analysis, name="", tone="business", mention_gap=True, title=None, company=None):
-    """Генерирует письмо языковой моделью по фактам последнего анализа вакансии."""
-    api_client.require_configured()
+    """Генерирует письмо по фактам последнего анализа вакансии."""
     if tone not in TONES:
         tone = "business"
     job = job_analysis.get("job") or {}
@@ -151,12 +170,22 @@ def generate_letter(job_analysis, name="", tone="business", mention_gap=True, ti
     if not str(name or "").strip():
         warnings.append("В профиле не указано имя: подпишите письмо вручную.")
 
-    letter = _ai_letter(title, company, facts, name, tone, mention_gap)
-    notice = "Письмо сформировано ИИ по подтверждённым фактам анализа. Проверьте текст перед отправкой."
+    try:
+        api_client.require_configured()
+        letter = _ai_letter(title, company, facts, name, tone, mention_gap)
+        mode = "ai"
+        notice = "Письмо сформировано ИИ по подтверждённым фактам анализа. Проверьте текст перед отправкой."
+    except api_client.APIClientError:
+        if not config.ALLOW_LOCAL_FALLBACK:
+            raise
+        logger.warning("Письмо ИИ недоступно или отклонено проверкой, использован шаблон.")
+        letter = build_template_letter(title, company, facts, name, tone, mention_gap)
+        mode = "template"
+        notice = "ИИ сейчас недоступен или письмо не прошло проверку. Использован шаблон. Проверьте текст перед отправкой."
     return {
         "letter": letter,
         "char_count": len(letter),
-        "mode": "ai",
+        "mode": mode,
         "notice": notice,
         "warnings": warnings,
         "job": {"id": job.get("id"), "title": title, "company": company},

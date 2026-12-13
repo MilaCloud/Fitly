@@ -73,6 +73,7 @@ class RequirementAnalysisTests(unittest.TestCase):
             ["Selenium", "SQL", "Опыт тестирования на Python"],
         )
 
+    @tests.local_fallback
     def test_duties_are_not_treated_as_requirements(self):
         vacancy = (
             "Python Developer. Обязанности:\n"
@@ -82,6 +83,7 @@ class RequirementAnalysisTests(unittest.TestCase):
         self.assertEqual(analysis.extract_requirements(vacancy), [])
         self.assertIn("error", analysis.analyze("Резюме кандидата " * 10, vacancy))
 
+    @tests.local_fallback
     def test_each_requirement_gets_its_own_evidence(self):
         resume = (
             "Разработал сервис на Python. Использовал SQL для отчётов в PostgreSQL. "
@@ -100,6 +102,7 @@ class RequirementAnalysisTests(unittest.TestCase):
         self.assertTrue(all(row["evidence"] for row in result["requirements"][:3]))
         self.assertEqual(result["requirements"][3]["evidence"], "")
 
+    @tests.local_fallback
     def test_score_changes_when_resume_matches_more_requirements(self):
         vacancy = "Требования: Python, SQL, Docker."
         weak_resume = "Работал с таблицами и готовил отчёты для менеджера. " * 2
@@ -111,6 +114,7 @@ class RequirementAnalysisTests(unittest.TestCase):
         strong_score = analysis.analyze(strong_resume, vacancy)["score"]
         self.assertGreater(strong_score, weak_score)
 
+    @tests.local_fallback
     def test_no_requirements_returns_error_not_a_score(self):
         vacancy = "Описание компании и условий работы. Вакансия без списка требований."
         result = analysis.analyze("Опыт работы " * 20, vacancy)

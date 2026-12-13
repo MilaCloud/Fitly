@@ -7,6 +7,7 @@ from fitly.analysis.quality import analyze_quality_with_rules, normalize_ai_qual
 
 
 class ResumeQualityRulesTests(unittest.TestCase):
+    @tests.local_fallback
     def test_quality_is_always_present_without_ai_configuration(self):
         resume = (
             "Python-разработчик. Разработал сервис на Python для обработки данных. "
@@ -24,6 +25,7 @@ class ResumeQualityRulesTests(unittest.TestCase):
         )
         self.assertIn("score", result["quality"])
 
+    @tests.local_fallback
     def test_rules_detect_water_repetition_complexity_and_template_phrases(self):
         resume = (
             "Ответственный и коммуникабельный специалист. Быстро обучаюсь и нацелен на результат. "
@@ -97,6 +99,7 @@ class ResumeQualityRulesTests(unittest.TestCase):
 
     @patch("fitly.api_client.is_configured", return_value=True)
     @patch("fitly.api_client.complete_json", side_effect=api_client.APIClientError("API временно недоступен"))
+    @tests.local_fallback
     def test_api_failure_uses_rules_so_quality_check_is_not_skipped(self, _complete, _configured):
         resume = "Разработал сервис на Python для обработки данных и поддерживал его в production."
         vacancy = "Backend-разработчик. Требования: Python и опыт разработки."
@@ -116,6 +119,7 @@ class ResumeQualityRulesTests(unittest.TestCase):
             "evidence_type": "practice", "reason": "Есть опыт.",
         }],
     })
+    @tests.local_fallback
     def test_missing_ai_quality_block_uses_required_rules_fallback(self, _complete, _model, _configured):
         resume = "Разработал сервис на Python для обработки данных и поддерживал его в production."
         result = analysis.analyze(resume, "Backend-разработчик. Требования: Python и опыт разработки.")
@@ -125,6 +129,7 @@ class ResumeQualityRulesTests(unittest.TestCase):
         self.assertEqual(len(result["quality"]["checks"]), 4)
 
 
+    @tests.local_fallback
     def test_quality_is_returned_even_when_vacancy_has_no_extractable_requirements(self):
         resume = "Разработал сервис на Python для обработки данных и поддерживал его в production. " * 2
         vacancy = "Описание компании и условий работы. В этой вакансии нет сформулированных требований. " * 2
@@ -135,6 +140,7 @@ class ResumeQualityRulesTests(unittest.TestCase):
         self.assertIn("quality", result)
         self.assertEqual(len(result["quality"]["checks"]), 4)
 
+    @tests.local_fallback
     def test_quality_score_does_not_change_vacancy_match_score(self):
         from fitly.analysis.result import build_analysis_result
 

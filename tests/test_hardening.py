@@ -194,6 +194,7 @@ class RateLimitTests(ServerTestCase):
         self.assertEqual(limiter.hit("x", "other"), 0)
         self.assertEqual(limiter.hit("unknown", "k"), 0)
 
+    @tests.local_fallback
     def test_endpoints_return_429_with_retry_after(self):
         cookie, _ = self.register()
         original = self.context.rate_limiter
@@ -324,6 +325,7 @@ class ConcurrencyTests(ServerTestCase):
         self.assertTrue(data.startswith(b"HTTP/1.1 503"), data)
 
 
+@tests.local_fallback
 class InterviewCapTests(unittest.TestCase):
     def test_per_user_cap_does_not_evict_others(self):
         manager = InterviewSessionManager(max_sessions_per_user=2)
@@ -342,6 +344,7 @@ class InterviewCapTests(unittest.TestCase):
         self.assertEqual(list(manager._sessions), [keep])
 
 
+@tests.local_fallback
 class AnalysisTransactionTests(ServerTestCase):
     def test_failed_pdf_save_rolls_back_analysis(self):
         cookie, user = self.register()
@@ -396,6 +399,7 @@ class QuotaTests(ServerTestCase):
             self.assertEqual(response.status, 409)
 
 
+@tests.local_fallback
 class DeleteAccountTests(ServerTestCase):
     def test_delete_requires_password_and_removes_everything(self):
         cookie, user = self.register()

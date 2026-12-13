@@ -329,6 +329,7 @@ class TrackerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("скан", payload["error"].lower())
 
+    @tests.local_fallback
     def test_interview_session_can_be_restored_from_sql(self):
         requirements = [
             {"requirement": "Python", "status": "covered", "weight": 1},
