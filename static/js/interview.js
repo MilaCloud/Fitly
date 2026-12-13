@@ -28,6 +28,8 @@ var jobHint = document.getElementById("interviewJobHint");
 var setupError = document.getElementById("setupError");
 var startButton = document.getElementById("startInterviewBtn");
 var seenQuestions = new Set();
+var totalQuestions = 4;
+var pendingQuestionNumber = 0;
 
 O.count(answer, "answerCount");
 
@@ -55,18 +57,6 @@ function showSetupError(message) {
     setupError.classList.toggle("is-shown", Boolean(message));
 }
 
-function updateProgress(questionNumber) {
-    document.querySelectorAll("[data-q]").forEach(function (item) {
-        var index = Number(item.dataset.q);
-        if (index === questionNumber - 1) {
-            item.setAttribute("aria-current", "true");
-        } else {
-            item.removeAttribute("aria-current");
-        }
-        item.classList.toggle("is-complete", index < questionNumber - 1);
-    });
-}
-
 function showQuestion(text, questionNumber) {
     if (!text || seenQuestions.has(text)) {
         showError("Сервер вернул повторный или пустой вопрос. Тренировка остановлена, чтобы не повторять вопросы.");
@@ -77,7 +67,7 @@ function showQuestion(text, questionNumber) {
     clearError();
     pendingQuestion = "";
     qText.textContent = text;
-    qNo.textContent = "Вопрос " + questionNumber + " из 4";
+    qNo.textContent = "Вопрос " + questionNumber + " из " + totalQuestions;
     answer.value = "";
     answer.dispatchEvent(new Event("input"));
     answer.classList.remove("is-invalid");
@@ -88,7 +78,6 @@ function showQuestion(text, questionNumber) {
     nextBtn.hidden = true;
     answerBtn.textContent = "Отправить ответ";
     setControls(true);
-    updateProgress(questionNumber);
     answer.focus();
     resetTimer();
 }
@@ -207,6 +196,7 @@ async function startInterview() {
         var data = await response.json();
         if (!response.ok || data.error) throw new Error(data.error || "Не удалось начать тренировку.");
         sessionId = data.session_id;
+        totalQuestions = Number(data.total_questions || 4);
         setupPanel.hidden = true;
         questionPanel.hidden = false;
         timerPanel.hidden = false;
@@ -222,20 +212,16 @@ async function startInterview() {
 function renderAnswerFeedback(item) {
     feedback.classList.add("is-shown");
     var score = Number(item.score || 0);
-    var sourceLabel = item.evaluation_mode === "ai" ? " · ИИ" : (item.evaluation_mode === "rules_fallback" ? " · резервная оценка" : "");
+    var sourceLabel = item.evaluation_mode === "ai" ? " · ИИ" : "";
     document.getElementById("feedbackTitle").textContent =
         (item.level || "Ответ проверен") + " · " + score + "/100" + sourceLabel;
     document.getElementById("feedbackText").textContent = item.feedback || "Ответ сохранён.";
 }
 
-async function submitAnswer(skip) {
+async function submitAnswer(skip, autoAdvance) {
     if (!sessionId || requestInProgress || completed) return;
     clearError();
-    if (!skip && answer.value.trim().length < 30) {
-        O.setError(answer, "answerError", true);
-        answer.focus();
-        return;
-    }
+    stopTimer();
 
     requestInProgress = true;
     answerBtn.disabled = true;
@@ -263,12 +249,17 @@ async function submitAnswer(skip) {
             renderFinalResult(data.result);
         } else {
             pendingQuestion = data.next_question || "";
-            nextBtn.hidden = false;
-            nextBtn.focus();
-            qNo.textContent = "Ответ принят · следующий вопрос " + data.question_number + " из 4";
+            pendingQuestionNumber = Number(data.question_number || 2);
+            if (autoAdvance) {
+                showQuestion(pendingQuestion, pendingQuestionNumber);
+            } else {
+                nextBtn.hidden = false;
+                nextBtn.focus();
+                qNo.textContent = "Ответ принят · следующий вопрос " + pendingQuestionNumber + " из " + totalQuestions;
+            }
         }
     } catch (error) {
-        showError(error.message || "Не удалось отправить ответ. Попробуйте ещё раз.");
+        showError(error.message || "Сейчас у нас временные неполадки. Попробуйте ещё раз позже.");
         setControls(true);
     } finally {
         requestInProgress = false;
@@ -289,10 +280,14 @@ function addBreakdown(result) {
         title.textContent = item.requirement + " · " + item.score + "/100";
         var question = document.createElement("p");
         question.textContent = item.question;
+        var answerText = document.createElement("p");
+        answerText.className = "answer-review-text";
+        answerText.textContent = item.skipped ? "Ваш ответ: вопрос пропущен." : "Ваш ответ: " + (item.answer || "(пустой ответ)");
         var description = document.createElement("p");
-        description.textContent = item.skipped ? "Вопрос пропущен." : item.feedback;
+        description.textContent = item.feedback;
         content.appendChild(title);
         content.appendChild(question);
+        content.appendChild(answerText);
         content.appendChild(description);
         row.appendChild(number);
         row.appendChild(content);
@@ -343,7 +338,7 @@ function renderFinalResult(result) {
     [
         ["Ответов", summary.answered || 0],
         ["Пропущено", summary.skipped || 0],
-        ["Всего вопросов", summary.total_questions || 4]
+        ["Всего вопросов", summary.total_questions || totalQuestions]
     ].forEach(function (entry) {
         var item = document.createElement("div");
         item.className = "meter";
@@ -374,11 +369,10 @@ function renderFinalResult(result) {
     resultPanel.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
-answerBtn.addEventListener("click", function () { submitAnswer(false); });
-skipBtn.addEventListener("click", function () { submitAnswer(true); });
+answerBtn.addEventListener("click", function () { submitAnswer(false, false); });
+skipBtn.addEventListener("click", function () { submitAnswer(true, false); });
 nextBtn.addEventListener("click", function () {
-    var number = Number((qNo.textContent.match(/вопрос (\d+)/i) || [])[1] || 2);
-    showQuestion(pendingQuestion, number);
+    showQuestion(pendingQuestion, pendingQuestionNumber || 2);
 });
 startButton.addEventListener("click", startInterview);
 jobSelect.addEventListener("change", function () { selectJob(jobSelect.value); });
@@ -389,46 +383,36 @@ document.getElementById("restartBtn").addEventListener("click", function () {
     window.location.reload();
 });
 
-/* Таймер запускается вручную и сбрасывается при переходе к новому вопросу. */
+/* На каждый вопрос автоматически даётся 12 минут. По окончании сохраняется
+   текущий текст и без дополнительного клика открывается следующий вопрос. */
 var timerId = null;
-var left = 120;
+var left = 12 * 60;
 var timerEl = document.getElementById("timer");
-var timerBtn = document.getElementById("timerBtn");
 function pad(n) { return String(n).padStart(2, "0"); }
 function paintTimer() {
     timerEl.textContent = pad(Math.floor(left / 60)) + ":" + pad(left % 60);
 }
 function stopTimer() {
-    clearInterval(timerId);
+    if (timerId !== null) clearInterval(timerId);
     timerId = null;
     timerEl.classList.remove("is-running");
-    timerBtn.textContent = "Запустить таймер";
 }
 function resetTimer() {
     stopTimer();
-    left = 120;
+    left = 12 * 60;
     paintTimer();
     timerEl.classList.remove("is-over");
-}
-timerBtn.addEventListener("click", function () {
-    clearInterval(timerId);
-    left = 120;
-    paintTimer();
     timerEl.classList.add("is-running");
-    timerEl.classList.remove("is-over");
-    timerBtn.textContent = "Перезапустить таймер";
     timerId = setInterval(function () {
-        left--;
+        left = Math.max(0, left - 1);
         paintTimer();
         if (left <= 0) {
-            clearInterval(timerId);
-            timerId = null;
-            timerEl.classList.remove("is-running");
+            stopTimer();
             timerEl.classList.add("is-over");
-            timerBtn.textContent = "Запустить таймер";
+            submitAnswer(false, true);
         }
     }, 1000);
-});
+}
 
 setControls(false);
 loadVacancies();

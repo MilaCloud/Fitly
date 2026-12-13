@@ -1,5 +1,5 @@
 """Тренажёр интервью."""
-from ... import config
+from ... import api_client
 from ..request import HttpError
 
 
@@ -17,7 +17,11 @@ def start(handler):
     if not isinstance(requirements, list) or not requirements:
         raise HttpError(422, "Нет требований для тренировки. Сначала выполните анализ вакансии.")
     handler.check_rate_limit("interview")
-    handler.send_json(handler.context.interview_sessions.start_session(requirements, user_id=handler.user_id))
+    try:
+        result = handler.context.interview_sessions.start_session(requirements, user_id=handler.user_id)
+    except api_client.APIClientError as exc:
+        raise HttpError(503, api_client.PUBLIC_UNAVAILABLE_MESSAGE) from exc
+    handler.send_json(result)
 
 
 def answer(handler):
@@ -25,9 +29,11 @@ def answer(handler):
     session_id = str(data.get("session_id", ""))
     text = str(data.get("answer", ""))
     skip = bool(data.get("skip", False))
-    if not skip and len(text.strip()) < config.MIN_ANSWER_LENGTH:
-        raise HttpError(400, "Ответ должен содержать не менее 30 символов. Можно пропустить вопрос.")
     handler.check_rate_limit("interview")
-    handler.send_json(handler.context.interview_sessions.submit_answer(
-        session_id, text, skip=skip, user_id=handler.user_id
-    ))
+    try:
+        result = handler.context.interview_sessions.submit_answer(
+            session_id, text, skip=skip, user_id=handler.user_id
+        )
+    except api_client.APIClientError as exc:
+        raise HttpError(503, api_client.PUBLIC_UNAVAILABLE_MESSAGE) from exc
+    handler.send_json(result)

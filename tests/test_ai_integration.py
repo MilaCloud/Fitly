@@ -88,10 +88,10 @@ class InterviewAITests(unittest.TestCase):
         complete_json.side_effect = [
             {
                 "questions": [
-                    {"requirement_index": 0, "question": "Расскажите о задаче, где вы применяли Python в реальном проекте.", "kind": "experience"},
-                    {"requirement_index": 1, "question": "Как бы вы спроектировали SQL-запрос для большой таблицы и почему?", "kind": "approach"},
-                    {"requirement_index": 2, "question": "Опишите сложность при работе с Docker и способ её устранения.", "kind": "problem_solving"},
-                    {"requirement_index": 0, "question": "Какой измеримый результат вы получили благодаря Python?", "kind": "results"},
+                    {"requirement_index": 0, "question": "Что произойдёт, если изменить список, переданный как аргумент функции по умолчанию в Python?", "kind": "theory"},
+                    {"requirement_index": 1, "question": "Чем отличаются INNER JOIN и LEFT JOIN в SQL и что попадёт в результат, если совпадения справа нет?", "kind": "comparison"},
+                    {"requirement_index": 2, "question": "Контейнер Docker запускается и сразу завершается. Какие команды покажут его exit code и логи, и что проверишь дальше?", "kind": "scenario"},
+                    {"requirement_index": 0, "question": "Как генератор Python с yield отличается от списка и в каком случае он позволяет сократить расход памяти?", "kind": "task"},
                 ]
             },
             {
@@ -100,7 +100,7 @@ class InterviewAITests(unittest.TestCase):
                 "feedback": "Хороший конкретный пример с личными действиями и результатом.",
                 "strengths": ["Есть контекст", "Описан личный вклад"],
                 "improvements": ["Добавьте архитектурные детали"],
-                "metrics": {"relevance": 90, "detail": 85, "actions": 90, "result": 85},
+                "metrics": {"relevance": 90, "accuracy": 85, "reasoning": 90, "application": 85},
             },
         ]
 
@@ -116,6 +116,40 @@ class InterviewAITests(unittest.TestCase):
         self.assertEqual(response["answer_feedback"]["evaluation_mode"], "ai")
         self.assertEqual(response["answer_feedback"]["score"], 88)
         self.assertEqual(complete_json.call_count, 2)
+        prompt = complete_json.call_args_list[0].args[0]
+        self.assertIn("НЕ задавай вопросы про личный опыт и soft skills", prompt)
+        self.assertIn("WHERE vs HAVING", prompt)
+
+    @patch("fitly.api_client.is_configured", return_value=True)
+    @patch("fitly.api_client.complete_json", return_value={"questions": [
+        {"requirement_index": 0, "question": "Расскажите о вашем личном опыте работы с PostgreSQL и о том, какие задачи вы решали.", "kind": "experience"},
+        {"requirement_index": 0, "question": "Как вы подходите к написанию сложных SQL-запросов?", "kind": "approach"},
+        {"requirement_index": 0, "question": "Опишите ваш типичный процесс проверки запроса.", "kind": "problem_solving"},
+        {"requirement_index": 0, "question": "Какой результат вы получили при оптимизации PostgreSQL?", "kind": "results"},
+    ]})
+    def test_generic_ai_questions_are_rejected_for_specific_fallback(self, _complete, _configured):
+        manager = InterviewSessionManager()
+        session = manager.start_session(["SQL и PostgreSQL"])
+        self.assertEqual(session["question_source"], "rules")
+        self.assertIn("WHERE", session["question"])
+        self.assertIn("HAVING", session["question"])
+
+    @patch("fitly.api_client.is_configured", return_value=False)
+    def test_rule_questions_are_specific_for_sql_and_airflow(self, _configured):
+        manager = InterviewSessionManager()
+        session = manager.start_session(["SQL и PostgreSQL", "Apache Airflow"])
+        questions = [session["question"]]
+        session_id = session["session_id"]
+        for _ in range(3):
+            response = manager.submit_answer(session_id, "В SQL WHERE фильтрует строки до группировки, HAVING после GROUP BY. Например, WHERE status = 'ok'.")
+            if not response["finished"]:
+                questions.append(response["next_question"])
+        joined = " ".join(questions)
+        self.assertIn("WHERE", joined)
+        self.assertIn("HAVING", joined)
+        self.assertIn("LEFT JOIN", joined)
+        self.assertIn("catchup", joined)
+        self.assertNotIn("личном опыте", joined.lower())
 
     @patch("fitly.api_client.is_configured", return_value=True)
     @patch("fitly.api_client.complete_json", side_effect=Exception("unexpected"))

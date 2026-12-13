@@ -18,12 +18,21 @@ class APIClientError(RuntimeError):
     """Ошибка конфигурации или вызова языковой модели."""
 
 
+PUBLIC_UNAVAILABLE_MESSAGE = "Сейчас у нас временные неполадки. Попробуйте ещё раз позже."
+
+
 # .env теперь читается в fitly/env.py до любых настроек (импорт ниже).
 from .env import load_dotenv as _load_dotenv  # noqa: E402,F401
 
 
 def is_configured() -> bool:
     return bool(os.environ.get("ROUTMY_API_KEY", "").strip())
+
+
+def require_configured() -> None:
+    """Запрещает выполнять AI-функции в локальном режиме без нейросети."""
+    if not is_configured():
+        raise APIClientError("AI service is not configured")
 
 
 def model_name() -> str:

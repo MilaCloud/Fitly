@@ -6,8 +6,8 @@
 использовать отдельно и покрывать тестами. В одной сессии задаётся ровно
 четыре разных вопроса. После ответа на четвёртый вопрос сессия завершается.
 
-При наличии ROUTMY_API_KEY вопросы и оценки ответов формируются языковой моделью rout.my.
-Если API недоступен или не настроен, модуль использует локальную резервную логику.
+Вопросы и оценки ответов формируются только языковой моделью rout.my.
+Если ИИ недоступен или не настроен, операция останавливается с нейтральной ошибкой.
 Это учебная обратная связь, а не автоматическое решение о найме.
 """
 
@@ -26,72 +26,57 @@ SESSION_TTL_SECONDS = 60 * 60
 MAX_SESSIONS = 256
 MAX_SESSIONS_PER_USER = 5
 
-_WORD_RE = re.compile(r"[a-zа-яё][a-zа-яё0-9+#.]*", re.I)
-_ACTION_RE = re.compile(
-    r"\b(разработ\w*|создал\w*|настро\w*|внедрил\w*|реализ\w*|"
-    r"автоматизир\w*|анализир\w*|исправил\w*|оптимизир\w*|"
-    r"проверил\w*|тестировал\w*|руководил\w*|организовал\w*|"
-    r"отвечал\w*|подготовил\w*|сделал\w*|провел\w*|использовал\w*|"
-    r"built|created|implemented|developed|tested|managed|improved|"
-    r"designed|analysed|analyzed|maintained|fixed|led|used)\b",
-    re.I,
-)
-_RESULT_RE = re.compile(
-    r"\d+(?:[.,]\d+)?\s*(?:%|процент\w*|раза|раз|мс|секунд\w*|минут\w*|"
-    r"час\w*|дней|дня|гб|мб|запис\w*|пользовател\w*)?"
-    r"|результат\w*|сократил\w*|увеличил\w*|снизил\w*|ускорил\w*|"
-    r"улучшил\w*|достиг\w*|вырос\w*|уменьшил\w*",
-    re.I,
-)
-_STOP_WORDS = {
-    "и", "в", "во", "на", "по", "для", "с", "со", "от", "до", "из", "за",
-    "при", "над", "под", "без", "о", "об", "у", "к", "как", "что", "это",
-    "а", "но", "или", "либо", "the", "a", "an", "and", "or", "of", "to",
-    "for", "with", "in", "on", "at", "by", "from", "as", "is", "are", "be",
-    "have", "has", "опыт", "работы", "работа", "знание", "навык", "навыки",
-    "умение", "владение", "понимание", "требование", "требования", "кандидат",
-    "обязательно", "желательно", "уверенный", "базовый", "базовое", "хороший",
-}
+# Сессия строится вокруг проверяемых профессиональных знаний и задач,
+# а не вокруг поведенческих вопросов о личном опыте.
+QUESTION_KINDS = ("theory", "comparison", "scenario", "task")
 
-# Тип вопроса намеренно меняется от вопроса к вопросу, а не повторяется по кругу.
-_QUESTION_TEMPLATES = (
-    "Приведите конкретный пример, когда вы применяли требование «{requirement}». "
-    "Какую задачу решали и за что отвечали лично вы?",
-    "Представьте, что на проекте нужно выполнить задачу, связанную с «{requirement}». "
-    "С чего вы начнёте и какие шаги предпримете?",
-    "Какая сложность или ошибка может возникнуть при работе с «{requirement}»? "
-    "Как вы будете искать причину и проверять исправление?",
-    "Как вы подтвердите свой уровень в теме «{requirement}»? "
-    "Расскажите о результате, критериях успеха и о том, что сделали лично вы.",
+_GENERIC_SOFT_SKILL_RE = re.compile(
+    r"расскажите\s+о\s+(?:вашем|своем|личном)\s+опыт|"
+    r"как\s+именно\s+вы\s+были\s+вовлеч|"
+    r"за\s+что\s+вы\s+отвечали\s+лично|"
+    r"ваш\s+типичн\w*\s+процесс|"
+    r"как\s+вы\s+подходите\s+к|"
+    r"опишите\s+(?:ваш|свой)\s+подход|"
+    r"какой\s+результат\s+вы\s+получили|"
+    r"как\s+вы\s+подтвердите\s+свой\s+уровень|"
+    r"приведите\s+пример,?\s+когда\s+вы\s+применяли|"
+    r"что\s+сделали\s+лично\s+вы",
+    re.I,
 )
+_MULTI_TASK_QUESTION_RE = re.compile(
+    r"\b(?:и как|а как|и почему|а почему|и что|а что|а также|приведите пример|"
+    r"покажите пример|пример(?:а|ы|ов)?|опишите подробно|подробно расскажите|"
+    r"по каким признакам|какие проверки|какие шаги|в каком случае.*и в каком)\b",
+    re.I,
+)
+_TECHNICAL_QUESTION_CUE_RE = re.compile(
+    r"в\s+ч[её]м\s+разниц|чем\s+.{1,55}?\s+отлича|что\s+такое|как\s+работает|"
+    r"что\s+(?:произойд[её]т|будет|верн[её]т|попад[её]т|получится)|"
+    r"для\s+чего|зачем|когда|сколько|какова\s+роль|какой\s+основной|каким\s+образом|"
+    r"почему|при\s+каких\s+услов|в\s+каком\s+случа|"
+    r"как\s+(?:написать|составить|настроить|проверить|диагностировать|исправить|оптимизировать|контролировать)|"
+    r"какой\s+(?:оператор|индекс|запрос|команд|параметр|механизм|результат|план|значени)|"
+    r"какие\s+(?:ограничения|условия|проблемы|данные|команды|параметры)|"
+    r"объясните|объясни|сравните|сравни|напишите|составьте|решите|разберите|"
+    r"если\s+.{0,80}(?:то|что)|что\s+изменится",
+    re.I,
+)
+
+def _is_concrete_question(question: str) -> bool:
+    """Принимает один короткий технический вопрос с одной проверяемой мыслью."""
+    clean = re.sub(r"\s+", " ", str(question or "")).strip()
+    return bool(
+        10 <= len(clean) <= 180
+        and clean.count("?") == 1
+        and len(clean.split()) <= 24
+        and not _GENERIC_SOFT_SKILL_RE.search(clean)
+        and not _MULTI_TASK_QUESTION_RE.search(clean)
+        and _TECHNICAL_QUESTION_CUE_RE.search(clean)
+    )
 
 
 def _normalise(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value or "").lower().replace("ё", "е")).strip()
-
-
-def _stem(word: str) -> str:
-    """Упрощённая нормализация окончаний для русских и английских слов."""
-    suffixes = (
-        "иями", "ями", "ами", "ого", "ему", "ому", "ыми", "ими", "ее", "ие", "ые",
-        "ое", "ей", "ий", "ый", "ой", "ая", "яя", "ую", "юю", "ам", "ям", "ах",
-        "ях", "ом", "ем", "ов", "ев", "ью", "ия", "ья", "ать", "ять", "ить",
-        "ться", "тся", "ing", "ed", "es", "s",
-    )
-    for suffix in sorted(suffixes, key=len, reverse=True):
-        if len(word) > len(suffix) + 2 and word.endswith(suffix):
-            return word[:-len(suffix)]
-    return word
-
-
-def _tokens(value: str) -> List[str]:
-    found: List[str] = []
-    for match in _WORD_RE.finditer(_normalise(value)):
-        token = _stem(match.group(0))
-        if len(token) > 2 and token not in _STOP_WORDS and token not in found:
-            found.append(token)
-    return found
-
 
 def _clean_requirements(requirements: Iterable[Any]) -> List[Dict[str, Any]]:
     cleaned: List[Dict[str, Any]] = []
@@ -120,44 +105,33 @@ def _clean_requirements(requirements: Iterable[Any]) -> List[Dict[str, Any]]:
             "priority": priority.get(status, 3),
         })
 
-    # Вопросы в первую очередь затрагивают пробелы из последнего анализа.
     cleaned.sort(key=lambda row: (row["priority"], -row["weight"]))
     return cleaned
 
 
-def _make_questions(requirements: List[Dict[str, Any]], session_number: int) -> List[Dict[str, str]]:
-    """Создаёт четыре различных вопроса, даже если требований меньше четырёх."""
-    if not requirements:
-        raise ValueError("Для тренировки нужны требования, извлечённые из вакансии.")
-
-    questions: List[Dict[str, str]] = []
-    used = set()
-    req_count = len(requirements)
-    for index in range(QUESTIONS_PER_SESSION):
-        # Ротация приоритетного требования между сессиями меняет порядок фокусов.
-        requirement_index = (index + session_number) % req_count
-        requirement = requirements[requirement_index]["text"]
-        template_index = index  # Все четыре смысловых типа встречаются ровно по одному разу.
-        question = _QUESTION_TEMPLATES[template_index].format(requirement=requirement)
-        if question in used:
-            # Практически недостижимо, но гарантируем уникальность и для необычных строк.
-            question += " Приведите другой пример, не повторяя предыдущий ответ."
-        used.add(question)
-        questions.append({
-            "text": question,
-            "requirement": requirement,
-            "kind": ("experience", "approach", "problem_solving", "results")[index],
-        })
-    return questions
-
-
-
 def _make_questions_with_ai(requirements: List[Dict[str, Any]], session_number: int):
-    """Запрашивает у модели 4 неповторяющихся вопроса; возвращает fallback при сбое."""
-    kinds = ("experience", "approach", "problem_solving", "results")
-    instructions = """Ты — опытный HR-интервьюер. Создай ровно четыре разных вопроса для тренировочного собеседования на основе переданных требований вакансии.
-Верни только JSON-объект с ключом questions — массивом из 4 объектов: requirement_index (целый индекс требования из входного массива), question (один естественный вопрос на русском языке), kind (одно из experience, approach, problem_solving, results).
-Вопросы должны проверять разные аспекты: реальный опыт и личный вклад; рабочий подход; решение сложной ситуации; результат и критерии успеха. Не повторяй формулировки или смысл. Используй только переданные требования, ничего не выдумывай о кандидате. Формулируй вопросы открыто, без подсказки правильного ответа. Сессия номер {session_number} — меняй формулировки между сессиями.""".format(session_number=session_number)
+    """Запрашивает четыре коротких профильных вопроса; ошибки не заменяются fallback."""
+    instructions = """Ты — технический интервьюер и практикующий эксперт в профессиональной области вакансии, а не HR.
+Создай ровно четыре разных вопроса для проверки ПРОФЕССИОНАЛЬНЫХ ЗНАНИЙ и умения решать рабочие задачи на основе требований вакансии.
+Верни только JSON-объект с ключом questions — массивом из 4 объектов: requirement_index (целый индекс требования из входного массива), question (один конкретный вопрос на русском языке), kind (одно из theory, comparison, scenario, task).
+Каждый вопрос должен быть коротким и простым: одна проверяемая мысль, ровно один знак «?». Ответ на него должно быть реально дать за 1–5 предложений.
+
+Обязательная структура четырёх вопросов:
+1) theory — проверка конкретного понятия, правила, механизма или поведения технологии/процесса;
+2) comparison — сравнение двух операторов, методов, инструментов, режимов или подходов с проверкой различий и результата;
+3) scenario — один практический кейс с заданными исходными условиями; выбери только один фокус: предсказать поведение ИЛИ назвать причину ИЛИ выбрать одно исправление;
+4) task — небольшая рабочая задача с одним действием: написать запрос, команду или формулу ЛИБО предсказать результат.
+
+КРИТИЧЕСКИ ВАЖНО:
+- Каждый вопрос должен проверять конкретное знание, техническое решение, правило, механизм или профессиональную операцию. Из вопроса должно быть понятно, что именно кандидат должен объяснить, сравнить, вычислить, написать или предсказать.
+- НЕ задавай вопросы про личный опыт и soft skills. Запрещены формулировки вроде «Расскажите о вашем опыте», «Как вы подходите к…», «Опишите ваш типичный процесс», «Как именно вы были вовлечены», «За что отвечали лично», «Какой результат вы получили».
+- Не подменяй технический вопрос общей формулировкой «Какие задачи решали?», «С чего начнёте?», «Как бы вы подошли к задаче?» или «Какие сложности могут возникнуть?» без конкретной технологии, условия и ожидаемого технического ответа.
+- Если требование широкое (например, SQL, PostgreSQL, Apache Airflow, Python или Docker), самостоятельно сузь его до конкретной темы из этой области. Примеры уровня детализации: WHERE vs HAVING; типы JOIN и результат LEFT JOIN без совпадений; поведение DAG с прошлым start_date и catchup; retries, backfill, идемпотентность и XCom; индексы и EXPLAIN ANALYZE.
+- Используй реалистичные рабочие задачи и точные термины. Не выдумывай специфичные возможности неизвестных инструментов и не добавляй требования, которых нет в вакансии.
+- Вопросы должны отличаться по смыслу, а не только формулировкой. Не проси кандидата рассказывать о себе.
+- Не объединяй несколько задач союзом «и»: запрещены вторые части «и как», «а также», «почему и что». Не проси примеры, подробные описания, списки проверок или пошаговые планы.
+- Не перегружай вопрос деталями и условиями. Одна короткая формулировка должна проверять одно знание.
+Сессия номер {session_number}: меняй конкретные темы между тренировками, сохраняя связь с требованиями вакансии.""".format(session_number=session_number)
     payload = {
         "requirements": [
             {"text": item["text"], "status": item.get("status", ""), "weight": item.get("weight", 1)}
@@ -166,7 +140,7 @@ def _make_questions_with_ai(requirements: List[Dict[str, Any]], session_number: 
         "session_number": session_number,
     }
     try:
-        response = api_client.complete_json(instructions, payload, max_output_tokens=1800)
+        response = api_client.complete_json(instructions, payload, max_output_tokens=2200)
         raw_questions = response.get("questions")
         if not isinstance(raw_questions, list) or len(raw_questions) != QUESTIONS_PER_SESSION:
             raise api_client.APIClientError("Модель не вернула четыре вопроса.")
@@ -183,28 +157,31 @@ def _make_questions_with_ai(requirements: List[Dict[str, Any]], session_number: 
                 raise api_client.APIClientError("Вопрос ссылается на неизвестное требование.")
             question_text = re.sub(r"\s+", " ", str(item.get("question") or "")).strip()
             key = _normalise(question_text)
-            if len(question_text) < 25 or key in seen:
-                raise api_client.APIClientError("Модель вернула пустой или повторяющийся вопрос.")
+            if key in seen or not _is_concrete_question(question_text):
+                raise api_client.APIClientError("Модель вернула общий или поведенческий вопрос вместо технического.")
             seen.add(key)
-            kind = str(item.get("kind") or "experience").strip().lower()
-            if kind not in kinds:
-                kind = kinds[len(result)]
+            kind = str(item.get("kind") or "theory").strip().lower()
+            if kind not in QUESTION_KINDS:
+                raise api_client.APIClientError("Модель вернула неподдерживаемый тип вопроса.")
             result.append({
                 "text": question_text[:700],
                 "requirement": requirements[requirement_index]["text"],
                 "kind": kind,
             })
+        if {item["kind"] for item in result} != set(QUESTION_KINDS):
+            raise api_client.APIClientError("Не представлены все четыре типа проверки знаний.")
         return result, True, ""
+    except api_client.APIClientError:
+        raise
     except Exception as exc:
-        warning = str(exc) if isinstance(exc, api_client.APIClientError) else "Непредвиденная ошибка API генерации вопросов."
-        return _make_questions(requirements, session_number), False, warning
+        raise api_client.APIClientError("Не удалось сформировать вопросы собеседования.") from exc
 
 
 def _evaluate_answer_with_ai(answer: str, question: Dict[str, str]):
-    """Оценивает содержательный ответ моделью; при API-сбое возвращает None."""
-    instructions = """Ты — объективный тренер собеседований. Оцени только качество данного ответа на конкретный вопрос и его связь с требованием вакансии. Не делай выводов о личности кандидата и не требуй опыта, которого нет в вопросе.
-Верни только JSON-объект со следующими полями: score (целое 0..100), level (короткая оценка на русском), feedback (2-4 предложения с конкретной обратной связью), strengths (массив до 4 сильных сторон), improvements (массив до 4 конкретных улучшений), metrics (объект relevance, detail, actions, result — целые 0..100).
-Шкала: relevance — насколько ответ отвечает на вопрос и связан с требованием; detail — конкретика и структура; actions — что человек делал лично; result — результат, метрика или проверяемый критерий. Не завышай балл за общие фразы. Если ответ не отвечает на вопрос, оцени низко. Не выдумывай детали, достижения или метрики. Обратная связь должна учитывать именно текст ответа."""
+    """Оценивает ответ языковой моделью; при API-сбое прерывает операцию."""
+    instructions = """Ты — эксперт по техническим и профессиональным собеседованиям. Оцени фактическую корректность ответа на заданный вопрос, а не личный опыт или soft skills кандидата.
+Верни только JSON-объект со следующими полями: score (целое 0..100), level (короткая оценка на русском), feedback (2-4 предложения с конкретной обратной связью), strengths (массив до 4 сильных сторон), improvements (массив до 4 конкретных улучшений), metrics (объект relevance, accuracy, reasoning, application — целые 0..100).
+Шкала: relevance — отвечает ли текст именно на вопрос; accuracy — корректность терминов, правил, синтаксиса и объяснения; reasoning — насколько ясно объяснены причины, последовательность выполнения и последствия; application — есть ли корректный пример, запрос, команда, расчёт или решение кейса, когда это уместно. Общие фразы и рассказ о личном опыте без ответа на вопрос оценивай низко. Не требуй метрик, достижений или рассказа о личном вкладе. Не выдумывай ошибки и не приписывай ответу отсутствующие детали."""
     payload = {
         "question": question.get("text", ""),
         "requirement": question.get("requirement", ""),
@@ -215,7 +192,7 @@ def _evaluate_answer_with_ai(answer: str, question: Dict[str, str]):
         score = max(0, min(100, int(response.get("score", 0))))
         metrics_raw = response.get("metrics") if isinstance(response.get("metrics"), dict) else {}
         metrics = {}
-        for key in ("relevance", "detail", "actions", "result"):
+        for key in ("relevance", "accuracy", "reasoning", "application"):
             try:
                 metrics[key] = max(0, min(100, int(metrics_raw.get(key, 0))))
             except (TypeError, ValueError):
@@ -238,86 +215,27 @@ def _evaluate_answer_with_ai(answer: str, question: Dict[str, str]):
             "skipped": False,
             "evaluation_mode": "ai",
         }, ""
+    except api_client.APIClientError:
+        raise
     except Exception as exc:
-        warning = str(exc) if isinstance(exc, api_client.APIClientError) else "Непредвиденная ошибка API оценки ответа."
-        return None, warning
+        raise api_client.APIClientError("Не удалось оценить ответ на собеседовании.") from exc
 
 
 def evaluate_answer(answer: str, requirement: str, skipped: bool = False) -> Dict[str, Any]:
-    """Оценивает ответ по понятным эвристическим критериям и возвращает обратную связь."""
-    clean_answer = str(answer or "").strip()
-    if skipped or not clean_answer:
-        return {
-            "score": 0,
-            "level": "Пропущен",
-            "feedback": "Вопрос пропущен. На итоговый балл этот ответ влияет как 0.",
-            "strengths": [],
-            "improvements": [
-                "Подготовьте хотя бы один реальный пример, связанный с требованием «%s»." % requirement
-            ],
-            "metrics": {"relevance": 0, "detail": 0, "actions": 0, "result": 0},
-            "skipped": True,
-        }
-
-    words = _tokens(clean_answer)
-    requirement_tokens = _tokens(requirement)
-    matched = [token for token in requirement_tokens if token in words]
-    relevance = 100 if not requirement_tokens else round(100 * len(matched) / len(requirement_tokens))
-
-    word_count = len(_WORD_RE.findall(clean_answer))
-    detail = min(100, round(word_count / 45 * 100))
-    has_actions = bool(_ACTION_RE.search(clean_answer))
-    actions = 100 if has_actions else 25
-    has_result = bool(_RESULT_RE.search(clean_answer))
-    result = 100 if has_result else 20
-
-    score = round(relevance * 0.35 + detail * 0.20 + actions * 0.25 + result * 0.20)
-    improvements: List[str] = []
-    strengths: List[str] = []
-
-    if relevance >= 60:
-        strengths.append("Ответ связан с темой вопроса.")
-    else:
-        improvements.append("Явно свяжите пример с требованием «%s»." % requirement)
-    if detail >= 65:
-        strengths.append("Есть достаточно подробностей.")
-    else:
-        improvements.append("Добавьте контекст: задача, ограничения и масштаб работы.")
-    if has_actions:
-        strengths.append("Описаны конкретные действия.")
-    else:
-        improvements.append("Уточните, что именно вы сделали лично, а не только команда.")
-    if has_result:
-        strengths.append("Указан результат или способ измерить эффект.")
-    else:
-        improvements.append("Добавьте итог: цифру, метрику, изменение или критерий успешности.")
-
-    if score >= 80:
-        level = "Сильный ответ"
-    elif score >= 60:
-        level = "Хороший ответ"
-    elif score >= 40:
-        level = "Нужно усилить"
-    else:
-        level = "Недостаточно конкретики"
-
-    feedback = " ".join(strengths[:2]) if strengths else "Попробуйте сделать ответ более конкретным."
-    if improvements:
-        feedback += " Следующий шаг: " + " ".join(improvements[:2])
-
+    """Возвращает только отметку о пропуске; содержательные ответы оценивает ИИ."""
+    if not skipped:
+        raise ValueError("Оценка ответа выполняется только через ИИ.")
     return {
-        "score": score,
-        "level": level,
-        "feedback": feedback,
-        "strengths": strengths,
-        "improvements": improvements,
-        "metrics": {
-            "relevance": relevance,
-            "detail": detail,
-            "actions": actions,
-            "result": result,
-        },
-        "skipped": False,
+        "score": 0,
+        "level": "Пропущен",
+        "feedback": "Вопрос пропущен. На итоговый балл этот ответ влияет как 0.",
+        "strengths": [],
+        "improvements": [
+            "Подготовьте точное объяснение принципа или разберите практическую задачу по теме «%s»." % requirement
+        ],
+        "metrics": {"relevance": 0, "accuracy": 0, "reasoning": 0, "application": 0},
+        "skipped": True,
+        "evaluation_mode": "skipped",
     }
 
 
@@ -390,10 +308,8 @@ class InterviewSessionManager:
             self._session_counter += 1
             session_number = self._session_counter - 1
 
-        if api_client.is_configured():
-            questions, ai_questions, api_warning = _make_questions_with_ai(cleaned, session_number)
-        else:
-            questions, ai_questions, api_warning = _make_questions(cleaned, session_number), False, ""
+        api_client.require_configured()
+        questions, ai_questions, api_warning = _make_questions_with_ai(cleaned, session_number)
 
         with self._lock:
             self._trim_user_sessions(user_id)
@@ -418,9 +334,9 @@ class InterviewSessionManager:
                 "question_number": 1,
                 "total_questions": QUESTIONS_PER_SESSION,
                 "requirement": questions[0]["requirement"],
-                "ai_enabled": api_client.is_configured(),
-                "question_source": "ai" if ai_questions else "rules",
-                "notice": "Вопросы сформированы ИИ." if ai_questions else ("Используются резервные вопросы по шаблонам." if api_client.is_configured() else "Используются вопросы по шаблонам."),
+                "ai_enabled": True,
+                "question_source": "ai",
+                "notice": "Вопросы сформированы ИИ.",
             }
 
     def submit_answer(self, session_id: str, answer: str = "", skip: bool = False,
@@ -439,21 +355,15 @@ class InterviewSessionManager:
 
             index = session["current_index"]
             question = session["questions"][index]
+            api_client.require_configured()
             if skip:
+                # Пропуск тоже требует доступного ИИ: при сбое сервиса сессия не продвигается.
+                _evaluate_answer_with_ai("Вопрос пропущен.", question)
                 evaluation = evaluate_answer(answer, question["requirement"], skipped=True)
-                evaluation["evaluation_mode"] = "rules"
-            elif api_client.is_configured():
-                evaluation, api_warning = _evaluate_answer_with_ai(str(answer or "").strip(), question)
-                if evaluation is None:
-                    evaluation = evaluate_answer(answer, question["requirement"], skipped=False)
-                    evaluation["evaluation_mode"] = "rules_fallback"
-                    if api_warning:
-                        session["api_warnings"].append(api_warning)
-                else:
-                    session["ai_evaluations"] += 1
+                evaluation["evaluation_mode"] = "ai"
             else:
-                evaluation = evaluate_answer(answer, question["requirement"], skipped=False)
-                evaluation["evaluation_mode"] = "rules"
+                evaluation, _warning = _evaluate_answer_with_ai(str(answer or "").strip(), question)
+            session["ai_evaluations"] += 1
             session["answers"].append({
                 "question_number": index + 1,
                 "question": question["text"],
@@ -466,19 +376,8 @@ class InterviewSessionManager:
             if session["current_index"] == QUESTIONS_PER_SESSION:
                 session["finished"] = True
                 result = self._build_result(session["answers"])
-                answered_count = sum(not item["skipped"] for item in session["answers"])
-                if session["ai_questions"] and answered_count > 0 and session["ai_evaluations"] == answered_count:
-                    result["evaluation_mode"] = "ai"
-                elif session["ai_questions"] or session["ai_evaluations"]:
-                    result["evaluation_mode"] = "mixed"
-                else:
-                    result["evaluation_mode"] = "rules"
-                if result["evaluation_mode"] == "ai":
-                    result["notice"] = "Вопросы и оценка ответов сформированы языковой моделью. Балл служит учебной обратной связью, а не решением о найме."
-                elif result["evaluation_mode"] == "mixed":
-                    result["notice"] = "Часть вопросов или оценок сформирована ИИ. Балл служит учебной обратной связью, а не решением о найме."
-                if session["api_warnings"]:
-                    result["api_warning"] = "Некоторые запросы к ИИ не выполнились; для них использована резервная оценка."
+                result["evaluation_mode"] = "ai"
+                result["notice"] = "Вопросы и оценка ответов сформированы языковой моделью. Балл служит учебной обратной связью, а не решением о найме."
                 session["result"] = result
                 self._persist_session(session_id, session)
                 return {
@@ -539,16 +438,16 @@ class InterviewSessionManager:
         skipped = total - completed
         if score >= 80:
             rating = "Сильная подготовка"
-            recommendation = "Сохраняйте структуру ответа и готовьте дополнительные примеры из реального опыта."
+            recommendation = "Сохраняйте точность объяснений и тренируйтесь разбирать более сложные практические случаи."
         elif score >= 60:
             rating = "Хорошая база"
-            recommendation = "Уточните личный вклад и добавьте измеримые результаты к примерам."
+            recommendation = "Повторите нюансы терминов и условий применения решений; потренируйтесь объяснять компромиссы."
         elif score >= 40:
             rating = "Есть что усилить"
-            recommendation = "Потренируйте ответы по схеме: контекст → задача → личные действия → результат."
+            recommendation = "Потренируйте ответы по схеме: принцип → почему так работает → пример или решение задачи."
         else:
             rating = "Нужна дополнительная подготовка"
-            recommendation = "Повторите ключевые требования вакансии и подготовьте конкретные примеры по каждому из них."
+            recommendation = "Повторите ключевые понятия по требованиям вакансии и разберите по одной практической задаче на каждую тему."
 
         all_improvements: List[str] = []
         for item in answers:
@@ -585,10 +484,10 @@ class InterviewSessionManager:
                 for item in answers
             ],
             "score_method": (
-                "Итог — среднее арифметическое четырёх ответов. Каждый ответ оценивается по связи с требованием, "
-                "подробности, описанию личных действий и конкретному результату. Пропуск оценивается в 0 баллов."
+                "Итог — среднее арифметическое оценок четырёх ответов. ИИ проверяет соответствие вопросу, "
+                "точность профессионального объяснения, логику рассуждения и решение задачи. Пропуск оценивается в 0 баллов."
             ),
-            "notice": "Оценка сформирована автоматическими текстовыми эвристиками и не заменяет оценку интервьюера.",
+            "notice": "Оценка сформирована ИИ и служит учебной обратной связью, а не решением о найме.",
         }
 
 

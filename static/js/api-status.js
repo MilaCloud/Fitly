@@ -10,13 +10,11 @@ fetch("/api/status", { cache: "no-store" })
         return response.json();
     })
     .then(function (data) {
-        if (data.api_configured) {
-            target.textContent = "Ключ ИИ API настроен · " + (data.model || "модель настроена");
-        } else {
-            target.textContent = "Ключ ИИ API не настроен: используется локальный резервный режим. Добавьте ключ в .env, чтобы включить ИИ.";
-        }
+        target.textContent = data.api_configured
+            ? "ИИ-сервис настроен."
+            : "Сейчас у нас временные неполадки. Попробуйте ещё раз позже.";
     })
     .catch(function () {
-        target.textContent = "Не удалось проверить подключение к серверу ИИ API.";
+        target.textContent = "Сейчас у нас временные неполадки. Попробуйте ещё раз позже.";
     });
 })();

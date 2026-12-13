@@ -1,7 +1,7 @@
 """Сопроводительное письмо по анализу выбранной вакансии."""
 import re
 
-from ... import config, database
+from ... import api_client, config, database
 from ...letter import generate_letter
 from ..request import HttpError
 
@@ -24,11 +24,15 @@ def create(handler):
 
     handler.check_rate_limit("letter")
     user = handler.current_user or {}
-    handler.send_json(generate_letter(
-        job_analysis,
-        name=user.get("name", ""),
-        tone=str(data.get("tone") or "business"),
-        mention_gap=data.get("mention_gap", True) is not False,
-        title=data.get("title"),
-        company=data.get("company"),
-    ))
+    try:
+        result = generate_letter(
+            job_analysis,
+            name=user.get("name", ""),
+            tone=str(data.get("tone") or "business"),
+            mention_gap=data.get("mention_gap", True) is not False,
+            title=data.get("title"),
+            company=data.get("company"),
+        )
+    except api_client.APIClientError as exc:
+        raise HttpError(503, api_client.PUBLIC_UNAVAILABLE_MESSAGE) from exc
+    handler.send_json(result)

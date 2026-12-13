@@ -108,7 +108,9 @@ def initialize(database_file: Optional[str] = None) -> None:
                 company TEXT NOT NULL,
                 status TEXT NOT NULL CHECK (status IN ('planned', 'sent', 'interview', 'result')),
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                user_id TEXT,
+                vacancy_text TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_tracker_jobs_status_created
                 ON tracker_jobs(status, created_at DESC);
@@ -140,6 +142,8 @@ def initialize(database_file: Optional[str] = None) -> None:
         }
         if "tracker_job_id" not in analysis_columns:
             connection.execute("ALTER TABLE analyses ADD COLUMN tracker_job_id TEXT")
+        # В старых базах карточки вакансий создавались без поля исходного текста.
+        _ensure_column(connection, "tracker_jobs", "vacancy_text", "TEXT NOT NULL DEFAULT ''")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_analyses_tracker_job ON analyses(tracker_job_id, created_at DESC)"
         )
@@ -236,7 +240,7 @@ def list_jobs(database_file: Optional[str] = None, user_id: Optional[str] = None
     where, params = _owner_clause(user_id, "j.user_id")
     with _database(database_file) as connection:
         rows = connection.execute(
-            """SELECT j.id, j.title, j.company, j.status, j.created_at, j.updated_at, j.user_id,
+            """SELECT j.id, j.title, j.company, j.status, j.created_at, j.updated_at, j.user_id, j.vacancy_text,
                       EXISTS(SELECT 1 FROM analyses a WHERE a.tracker_job_id = j.id) AS has_analysis,
                       EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'resume') AS has_resume_pdf,
                       EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'vacancy') AS has_vacancy_pdf
@@ -250,7 +254,7 @@ def list_jobs(database_file: Optional[str] = None, user_id: Optional[str] = None
 
 
 def add_job(title: str, company: str, status: str, database_file: Optional[str] = None,
-            user_id: Optional[str] = None) -> Dict[str, Any]:
+            user_id: Optional[str] = None, vacancy_text: str = "") -> Dict[str, Any]:
     title, company = _validate_job_fields(title, company)
     if status not in TRACKER_STATUSES:
         raise ValueError("Выбрана неизвестная категория вакансии.")
@@ -264,12 +268,13 @@ def add_job(title: str, company: str, status: str, database_file: Optional[str] 
         "created_at": now,
         "updated_at": now,
         "user_id": user_id,
+        "vacancy_text": str(vacancy_text or ""),
     }
     with _database(database_file) as connection:
         connection.execute(
             """INSERT INTO tracker_jobs
-               (id, title, company, status, created_at, updated_at, user_id)
-               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id)""",
+               (id, title, company, status, created_at, updated_at, user_id, vacancy_text)
+               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id, :vacancy_text)""",
             job,
         )
     return job
@@ -323,7 +328,7 @@ def move_job(job_id: str, status: str, database_file: Optional[str] = None) -> O
 
 
 def update_job(job_id: str, title: str, company: str, status: Optional[str] = None,
-               database_file: Optional[str] = None) -> Optional[Dict[str, Any]]:
+               database_file: Optional[str] = None, vacancy_text: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Редактирует должность, компанию и при необходимости этап вакансии."""
     title, company = _validate_job_fields(title, company)
     if status is not None and status not in TRACKER_STATUSES:
@@ -333,18 +338,21 @@ def update_job(job_id: str, title: str, company: str, status: Optional[str] = No
     with _database(database_file) as connection:
         if status is None:
             cursor = connection.execute(
-                "UPDATE tracker_jobs SET title = ?, company = ?, updated_at = ? WHERE id = ?",
-                (title[:160], company[:160], updated_at, job_id),
+                """UPDATE tracker_jobs SET title = ?, company = ?,
+                   vacancy_text = COALESCE(?, vacancy_text), updated_at = ? WHERE id = ?""",
+                (title[:160], company[:160], vacancy_text, updated_at, job_id),
             )
         else:
             cursor = connection.execute(
-                "UPDATE tracker_jobs SET title = ?, company = ?, status = ?, updated_at = ? WHERE id = ?",
-                (title[:160], company[:160], status, updated_at, job_id),
+                """UPDATE tracker_jobs SET title = ?, company = ?, status = ?,
+                   vacancy_text = COALESCE(?, vacancy_text), updated_at = ? WHERE id = ?""",
+                (title[:160], company[:160], status, vacancy_text, updated_at, job_id),
             )
         if cursor.rowcount == 0:
             return None
         row = connection.execute(
             """SELECT j.id, j.title, j.company, j.status, j.created_at, j.updated_at,
+                      j.vacancy_text,
                       EXISTS(SELECT 1 FROM analyses a WHERE a.tracker_job_id = j.id) AS has_analysis,
                       EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'resume') AS has_resume_pdf,
                       EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'vacancy') AS has_vacancy_pdf
@@ -459,7 +467,9 @@ def get_job_analysis(job_id: str, database_file: Optional[str] = None) -> Option
     with _database(database_file) as connection:
         row = connection.execute(
             """SELECT j.id AS job_id, j.title, j.company, a.id AS analysis_id,
-                      a.created_at AS analyzed_at, a.vacancy_text, a.result_json
+                      a.created_at AS analyzed_at, a.resume_text,
+                      COALESCE(NULLIF(a.vacancy_text, ''), j.vacancy_text) AS vacancy_text,
+                      a.result_json
                FROM tracker_jobs j
                LEFT JOIN analyses a ON a.id = (
                    SELECT a2.id FROM analyses a2
@@ -476,7 +486,9 @@ def get_job_analysis(job_id: str, database_file: Optional[str] = None) -> Option
             "job": {"id": row["job_id"], "title": row["title"], "company": row["company"]},
             "analysis_id": None,
             "analyzed_at": None,
-            "vacancy": None,
+            "resume_text": "",
+            "vacancy_text": row["vacancy_text"] or "",
+            "vacancy": row["vacancy_text"] or "",
             "requirements": [],
         }
     try:
@@ -490,7 +502,9 @@ def get_job_analysis(job_id: str, database_file: Optional[str] = None) -> Option
         "job": {"id": row["job_id"], "title": row["title"], "company": row["company"]},
         "analysis_id": row["analysis_id"],
         "analyzed_at": row["analyzed_at"],
-        "vacancy": row["vacancy_text"],
+        "resume_text": row["resume_text"] or "",
+        "vacancy_text": row["vacancy_text"] or "",
+        "vacancy": row["vacancy_text"] or "",
         "requirements": requirements,
     }
 
@@ -544,13 +558,14 @@ def save_analysis_with_job(resume: str, vacancy: str, result: Dict[str, Any],
         "created_at": created_at,
         "updated_at": created_at,
         "user_id": user_id,
+        "vacancy_text": str(vacancy),
     }
 
     with _database(database_file) as connection:
         connection.execute(
             """INSERT INTO tracker_jobs
-               (id, title, company, status, created_at, updated_at, user_id)
-               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id)""",
+               (id, title, company, status, created_at, updated_at, user_id, vacancy_text)
+               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id, :vacancy_text)""",
             job,
         )
         connection.execute(

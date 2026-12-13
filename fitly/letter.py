@@ -1,17 +1,14 @@
 """Сопроводительное письмо по сохранённому анализу вакансии.
 
 Письмо опирается только на факты анализа: подтверждённые требования и цитаты
-из резюме. Без API-ключа текст собирается по шаблону, с ключом его пишет
-языковая модель; если модель недоступна, используется тот же шаблон.
-Формулировки нейтральны по роду: имя и пол пользователя неизвестны.
+из резюме. Текст формируется только языковой моделью; при её недоступности
+операция завершается нейтральной ошибкой. Формулировки нейтральны по роду.
 """
-import logging
 import re
 
 from . import api_client
 from .tracker import DEFAULT_COMPANY
 
-logger = logging.getLogger(__name__)
 
 TONES = ("business", "motivated")
 MAX_EVIDENCE_ITEMS = 3
@@ -26,7 +23,7 @@ MAX_AI_LETTER_LENGTH = 1000
 MAX_AI_PARAGRAPHS = 5  # приветствие + до 3 абзацев + подпись
 
 # Строгий промпт: объём, структура и допустимые факты заданы явно, а результат
-# дополнительно проверяется в _validate_ai_letter. При нарушении используется шаблон.
+# дополнительно проверяется в _validate_ai_letter. При нарушении возвращается ошибка.
 AI_INSTRUCTIONS = (
     "Ты пишешь короткое сопроводительное письмо на русском языке от имени кандидата.\n"
     "ФАКТЫ. Используй только поля confirmed и partial — это цитаты из резюме, привязанные к требованиям вакансии. "
@@ -107,42 +104,6 @@ def select_facts(requirements):
     return {"confirmed": confirmed, "partial": partial, "gap": gap, "stats": stats}
 
 
-def build_template_letter(title, company, facts, name="", tone="business", mention_gap=True):
-    title = _clean(title, 160).rstrip(".") or "указанную должность"
-    company = _clean(company, 160).rstrip(".")
-    # Заглушку трекера «Компания не указана» в текст письма не подставляем.
-    where = " в компании «%s»" % company if company and company != DEFAULT_COMPANY else ""
-    paragraphs = ["Здравствуйте!"]
-    if tone == "motivated":
-        paragraphs.append(
-            "Пишу по поводу вакансии «%s»%s. Это направление, в котором я хочу развиваться." % (title, where)
-        )
-    else:
-        paragraphs.append("Направляю отклик на вакансию «%s»%s." % (title, where))
-
-    if facts["confirmed"]:
-        lines = ["По ключевым требованиям вакансии у меня есть подтверждённый опыт:"]
-        lines += ["— " + item["evidence"] for item in facts["confirmed"]]
-        if facts["partial"]:
-            lines.append("Также есть близкий опыт:")
-            lines += ["— " + item["evidence"] for item in facts["partial"]]
-        paragraphs.append("\n".join(lines))
-    elif facts["partial"]:
-        lines = ["Из моего опыта к требованиям вакансии ближе всего:"]
-        lines += ["— " + item["evidence"] for item in facts["partial"]]
-        paragraphs.append("\n".join(lines))
-
-    if mention_gap and facts["gap"]:
-        paragraphs.append(
-            "Практического опыта с требованием «%s» у меня пока нет." % facts["gap"]
-        )
-
-    paragraphs.append("Могу подробнее рассказать о проектах на собеседовании.")
-    name = _clean(name, 80)
-    paragraphs.append("С уважением,\n" + name if name else "С уважением.")
-    return "\n\n".join(paragraphs)
-
-
 def _ai_letter(title, company, facts, name, tone, mention_gap):
     payload = {
         "vacancy_title": title,
@@ -159,7 +120,7 @@ def _ai_letter(title, company, facts, name, tone, mention_gap):
 
 
 def _validate_ai_letter(letter):
-    """Отклоняет ответ модели, нарушивший ограничения промпта: тогда используется шаблон."""
+    """Отклоняет ответ модели, нарушивший ограничения промпта."""
     letter = re.sub(r"\n{3,}", "\n\n", letter.replace("\r", "")).strip()
     if not MIN_AI_LETTER_LENGTH <= len(letter) <= MAX_AI_LETTER_LENGTH:
         raise api_client.APIClientError("Модель вернула письмо неподходящей длины.")
@@ -172,7 +133,8 @@ def _validate_ai_letter(letter):
 
 
 def generate_letter(job_analysis, name="", tone="business", mention_gap=True, title=None, company=None):
-    """Возвращает письмо и пояснения для интерфейса. job_analysis — из database.get_job_analysis."""
+    """Генерирует письмо языковой моделью по фактам последнего анализа вакансии."""
+    api_client.require_configured()
     if tone not in TONES:
         tone = "business"
     job = job_analysis.get("job") or {}
@@ -183,29 +145,18 @@ def generate_letter(job_analysis, name="", tone="business", mention_gap=True, ti
     warnings = []
     if not facts["confirmed"] and not facts["partial"]:
         warnings.append(
-            "В анализе нет подтверждённых требований, поэтому в письме нет примеров опыта. "
-            "Добавьте в резюме проекты по требованиям вакансии и повторите анализ."
+            "В анализе нет подтверждённых требований, поэтому в письме не будет фактов об опыте. "
+            "Обновите резюме и повторите анализ."
         )
     if not str(name or "").strip():
         warnings.append("В профиле не указано имя: подпишите письмо вручную.")
 
-    mode, notice = "template", "Письмо собрано по шаблону из подтверждённых фактов анализа."
-    letter = None
-    if api_client.is_configured():
-        try:
-            letter = _ai_letter(title, company, facts, name, tone, mention_gap)
-            mode = "ai"
-            notice = "Письмо написано языковой моделью по фактам анализа. Проверьте, что в нём нет лишних утверждений."
-        except Exception as exc:  # сеть, ключ, формат ответа: письмо всё равно нужно
-            logger.warning("Письмо через ИИ не получено, используется шаблон: %s", exc)
-            notice = "ИИ сейчас недоступен, письмо собрано по шаблону из подтверждённых фактов анализа."
-    if letter is None:
-        letter = build_template_letter(title, company, facts, name=name, tone=tone, mention_gap=mention_gap)
-
+    letter = _ai_letter(title, company, facts, name, tone, mention_gap)
+    notice = "Письмо сформировано ИИ по подтверждённым фактам анализа. Проверьте текст перед отправкой."
     return {
         "letter": letter,
         "char_count": len(letter),
-        "mode": mode,
+        "mode": "ai",
         "notice": notice,
         "warnings": warnings,
         "job": {"id": job.get("id"), "title": title, "company": company},

@@ -87,10 +87,8 @@ function renderUser(user, animate) {
   box.textContent = "";
 
   if (user) {
-    var name = document.createElement("span");
-    name.className = "nav-user-name";
-    name.textContent = user.name || user.email;   /* textContent: имя не интерпретируется как HTML */
-    name.title = user.email;
+    var name = makeLink(user.name || user.email, "/dashboard.html", "nav-user-name");
+    name.title = "Открыть личный кабинет · " + user.email;
     var button = document.createElement("button");
     button.type = "button";
     button.className = "btn btn-primary btn-sm";

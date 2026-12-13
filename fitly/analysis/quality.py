@@ -1,11 +1,9 @@
-"""Проверка качества текста резюме: ИИ-оценка и локальный резервный режим.
+"""Нормализация результатов ИИ-проверки качества резюме.
 
-Стилистические признаки не позволяют достоверно определить авторство текста.
-Поэтому проверка возможных следов ИИ формулируется как оценка шаблонности,
-а не как доказательство использования нейросети.
+Пользовательские проверки выполняются только языковой моделью. Локальная
+эвристическая оценка не используется как запасной режим.
 """
 import re
-from collections import Counter
 
 
 CHECKS = {
@@ -37,57 +35,6 @@ _LEVEL_ALIASES = {
     "medium": "medium", "средний": "medium", "умеренный": "medium", "moderate": "medium",
     "high": "high", "высокий": "high", "значительный": "high", "сильный": "high",
 }
-
-# Слова и конструкции, которые сами по себе не являются ошибкой, но часто
-# превращают описание опыта в декларации без проверяемого содержания.
-_WATER_PATTERNS = (
-    r"ответственн\w+", r"коммуникабельн\w+", r"стрессоустойчив\w+",
-    r"быстро обучаюсь", r"быстро учусь", r"нацелен\w* на результат",
-    r"ориентирован\w* на результат", r"активная жизненная позиция",
-    r"легко нахожу общий язык", r"профессионал своего дела",
-    r"обладаю широким спектром", r"высокая мотивация",
-    r"готов\w* к любым задачам", r"эффективно решаю поставленные задачи",
-    r"имею отличные коммуникативные навыки", r"умею работать в команде",
-)
-
-_COMPLEX_PATTERNS = (
-    r"осуществлял\w* деятельность по", r"производил\w* работы по",
-    r"в рамках реализации", r"в части обеспечения", r"осуществление мероприятий",
-    r"посредством осуществления", r"в целях повышения", r"имело место быть",
-    r"данный вышеуказанный", r"вышеперечисленный",
-)
-
-_AI_PATTERNS = (
-    r"обладаю обширным опытом", r"стремлюсь к постоянному развитию",
-    r"вношу значимый вклад", r"комплексный подход к решению задач",
-    r"высокомотивированный специалист", r"высоко мотивированный специалист",
-    r"эффективно справляюсь с поставленными задачами",
-    r"ориентирован\w* на достижение высоких результатов",
-    r"готов\w* внести свой вклад в развитие компании",
-    r"обладаю уникальным сочетанием навыков",
-)
-
-
-def _sentences(text):
-    """Вернуть непустые фрагменты, сохраняя исходные формулировки для примеров."""
-    chunks = re.split(r"(?<=[.!?])\s+|\n+", str(text or ""))
-    return [chunk.strip(" \t\r\u2022-*–—") for chunk in chunks if chunk.strip(" \t\r\u2022-*–—")]
-
-
-def _matches(text, patterns, limit=4):
-    found = []
-    seen = set()
-    for pattern in patterns:
-        for match in re.finditer(pattern, text, re.I):
-            value = match.group(0).strip()
-            key = re.sub(r"\s+", " ", value.lower())
-            if key and key not in seen:
-                seen.add(key)
-                found.append(value)
-                if len(found) >= limit:
-                    return found
-    return found
-
 
 def _check(key, level, comment, evidence=None, recommendation=None):
     definition = CHECKS[key]
@@ -132,101 +79,9 @@ def _assemble_quality(checks, summary, score, mode, notice):
 
 
 def analyze_quality_with_rules(resume, fallback_reason=None):
-    """Проверка качества без внешнего ИИ: осторожные текстовые эвристики."""
-    text = str(resume or "")
-    sentences = _sentences(text)
-    normalised_sentences = [re.sub(r"[^\w]+", " ", item.lower().replace("ё", "е")).strip() for item in sentences]
-
-    water = _matches(text, _WATER_PATTERNS)
-    if len(water) >= 4:
-        water_level = "high"
-        water_comment = "Найдено несколько общих самооценок и клише, которые не показывают конкретный вклад."
-    elif len(water) >= 2:
-        water_level = "medium"
-        water_comment = "Есть общие формулировки; часть из них лучше заменить проверяемыми примерами."
-    elif water:
-        water_level = "low"
-        water_comment = "Найдено отдельное общее утверждение. Оно не критично, но будет полезнее с конкретным примером."
-    else:
-        water_level = "low"
-        water_comment = "Явных распространённых клише не найдено. Проверьте, чтобы обязанности были дополнены личными действиями и результатами."
-    water_check = _check("water", water_level, water_comment, water)
-
-    duplicate_sentences = []
-    sentence_counts = Counter(normalised_sentences)
-    for sentence, normalised in zip(sentences, normalised_sentences):
-        if normalised and sentence_counts[normalised] > 1 and len(sentence.split()) >= 4:
-            if sentence not in duplicate_sentences:
-                duplicate_sentences.append(sentence)
-    starts = Counter()
-    start_examples = {}
-    for sentence in sentences:
-        words = re.findall(r"[a-zа-яё]{3,}", sentence.lower().replace("ё", "е"))
-        if len(words) >= 5:
-            prefix = " ".join(words[:2])
-            starts[prefix] += 1
-            start_examples.setdefault(prefix, sentence)
-    repeated_prefixes = [key for key, count in starts.items() if count >= 3]
-    repetition_evidence = duplicate_sentences[:3]
-    for prefix in repeated_prefixes:
-        example = start_examples[prefix]
-        if example not in repetition_evidence:
-            repetition_evidence.append(example)
-    repeated_prefix_count = max([starts[key] for key in repeated_prefixes] or [0])
-    if duplicate_sentences or repeated_prefix_count >= 4:
-        repetition_level = "high"
-        repetition_comment = "Обнаружены повторяющиеся предложения или одинаковое начало нескольких пунктов."
-    elif repeated_prefix_count == 3:
-        repetition_level = "medium"
-        repetition_comment = "Несколько пунктов начинаются одинаково; текст можно сделать разнообразнее и конкретнее."
-    else:
-        repetition_level = "low"
-        repetition_comment = "Явных дублей и повторяющихся конструкций по простым текстовым правилам не найдено."
-    repetition_check = _check("repetition", repetition_level, repetition_comment, repetition_evidence)
-
-    complex_phrases = _matches(text, _COMPLEX_PATTERNS)
-    long_sentences = [item for item in sentences if len(item.split()) > 35]
-    complex_evidence = list(complex_phrases)
-    complex_evidence.extend(item[:260] for item in long_sentences[:2] if item not in complex_evidence)
-    if len(complex_phrases) >= 3 or len(long_sentences) >= 2:
-        complexity_level = "high"
-        complexity_comment = "Есть перегруженные канцелярские обороты или несколько очень длинных предложений."
-    elif complex_phrases or long_sentences:
-        complexity_level = "medium"
-        complexity_comment = "Найдены отдельные тяжёлые обороты или длинные предложения; попробуйте упростить их."
-    else:
-        complexity_level = "low"
-        complexity_comment = "Явных признаков канцелярита по локальным правилам не найдено. Профессиональные термины сами по себе не считаются недостатком."
-    complexity_check = _check("complexity", complexity_level, complexity_comment, complex_evidence)
-
-    ai_markers = _matches(text, _AI_PATTERNS)
-    if len(ai_markers) >= 3:
-        ai_level = "high"
-        ai_comment = "Есть несколько универсальных шаблонных оборотов. Это повод перечитать текст, но не доказательство его генерации ИИ."
-    elif ai_markers:
-        ai_level = "medium"
-        ai_comment = "Найден отдельный оборот, похожий на типовой шаблон. По одной фразе нельзя определить авторство текста."
-    else:
-        ai_level = "low"
-        ai_comment = "Очевидные шаблонные обороты из локального списка не найдены. Локальная проверка не умеет надёжно определять авторство текста."
-    ai_check = _check("ai_patterns", ai_level, ai_comment, ai_markers)
-
-    checks = [water_check, repetition_check, complexity_check, ai_check]
-    score = _score_for_checks(checks)
-    issues = [item["title"].lower() for item in checks if item["level"] != "low"]
-    summary = (
-        "Стоит обратить внимание на: %s." % ", ".join(issues)
-        if issues else
-        "Локальная проверка не нашла выраженных проблем по выбранным признакам. Это не заменяет редакторскую оценку."
-    )
-    notice = (
-        "Выполнена резервная проверка по текстовым эвристикам: ИИ-оценка недоступна (%s). "
-        "Определить использование нейросети только по стилю достоверно нельзя." % fallback_reason
-        if fallback_reason else
-        "Проверка выполнена по локальным текстовым эвристикам. Для более тонкой оценки стиля и шаблонности подключите ИИ. "
-        "Признаки ИИ не являются доказательством авторства."
-    )
-    return _assemble_quality(checks, summary, score, "rules", notice)
+    """Отклоняет локальную оценку: проверка качества доступна только через ИИ."""
+    from .. import api_client
+    raise api_client.APIClientError("Проверка качества резюме доступна только через ИИ.")
 
 
 def normalize_ai_quality(raw_quality, resume):

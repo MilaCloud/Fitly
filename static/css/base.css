@@ -162,6 +162,7 @@ td strong{color:var(--ink)}
 .rec p{font-size:14px;color:var(--muted);margin:4px 0 0}
 /* letter */
 .letter-out{background:var(--surface-alt);border:1px solid var(--line);border-radius:var(--r);padding:var(--s4);font-size:15px;line-height:1.7;white-space:pre-wrap;min-height:200px}
+textarea.letter-out{display:block;width:100%;box-sizing:border-box;min-height:260px;resize:vertical;font-family:inherit;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 /* interview */
 .interview{display:grid;grid-template-columns:1fr 300px;gap:var(--s3)}
 .q-no{font-size:13px;font-weight:600;color:var(--primary);margin-bottom:var(--s2)}
@@ -508,9 +509,7 @@ html{scrollbar-gutter:stable}
 .nav a[data-label]{flex-direction:column;justify-content:center;align-items:center}
 .nav a[data-label]::after{content:attr(data-label);height:0;overflow:hidden;visibility:hidden;font-weight:600;pointer-events:none;user-select:none}
 }
-/* На средних экранах всё в одну строку не помещается: прячем имя (оно остаётся в подсказке
-   кнопки «Выйти»), а ещё уже — дублирующую пункт меню кнопку «Начать анализ» и лишние отступы. */
-@media(min-width:861px) and (max-width:1240px){.nav-user-name{display:none}}
+/* На средних экранах скрываем только дублирующую CTA-кнопку: имя ведёт в кабинет. */
 @media(min-width:861px) and (max-width:1100px){
 .navbar{gap:var(--s3)}
 .nav{gap:0}
@@ -520,7 +519,7 @@ html{scrollbar-gutter:stable}
 }
 /* Колонка с содержимым не растягивается по ширине таблиц: широкие таблицы прокручиваются
    внутри .table-scroll, а не всей страницей. */
-.work{grid-template-columns:240px minmax(0,1fr)}
+.work{grid-template-columns:minmax(0,1fr)}
 .docs{grid-template-columns:260px minmax(0,1fr)}
 @media(max-width:1024px){.work,.docs{grid-template-columns:minmax(0,1fr)}}
 

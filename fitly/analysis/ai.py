@@ -8,7 +8,7 @@ from .levels import (
 )
 from .requirements import clean_candidate
 from .result import build_analysis_result
-from .quality import analyze_quality_with_rules, normalize_ai_quality
+from .quality import normalize_ai_quality
 from .text import norm
 from .vocabulary import DESIRABLE_MARKERS, MANDATORY_MARKERS
 
@@ -145,10 +145,7 @@ def analyze_with_ai(resume, vacancy):
 
     quality = normalize_ai_quality(response.get("quality"), resume)
     if quality is None:
-        quality = analyze_quality_with_rules(
-            resume,
-            fallback_reason="модель не вернула полный структурированный результат по качеству",
-        )
+        raise api_client.APIClientError("Модель не вернула полную оценку качества резюме.")
 
     weights = {"required": 1.5, "normal": 1.0, "preferred": 0.75}
     rows = []

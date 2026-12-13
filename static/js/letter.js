@@ -124,7 +124,7 @@ async function generate() {
         var data = {};
         try { data = await response.json(); } catch (_error) { /* empty response */ }
         if (!response.ok || data.error) throw new Error(data.error || "Не удалось сформировать письмо.");
-        out.textContent = data.letter;
+        out.value = data.letter;
         window.Otclick.replay(out, "is-ready");
         var parts = ["Черновик сформирован", data.char_count + " символов"];
         var analyzed = formatDate(data.analyzed_at);
@@ -152,14 +152,14 @@ copyBtn.addEventListener("click", function () {
         setTimeout(function () { copyBtn.textContent = "Скопировать текст"; }, 1800);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(out.textContent).then(done, function () {});
+        navigator.clipboard.writeText(out.value).then(done, function () {});
     } else {
-        var r = document.createRange(); r.selectNodeContents(out);
+        var r = document.createRange(); out.focus(); out.select();
         var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); done();
     }
 });
 downloadBtn.addEventListener("click", function () {
-    window.Otclick.download("Письмо_" + window.Otclick.safeFileName(lastLetterTitle) + ".txt", out.textContent);
+    window.Otclick.download("Письмо_" + window.Otclick.safeFileName(lastLetterTitle) + ".txt", out.value);
 });
 loadJobs();
 })();

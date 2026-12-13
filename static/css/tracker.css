@@ -37,3 +37,5 @@
 .dialog-grid input[type="file"]{display:block;width:100%;max-width:100%;padding:9px;border:1px solid rgba(12,20,32,.22);border-radius:7px;background:rgba(255,255,255,.72);font:inherit;font-size:13px}
 .file-current{display:block;margin-top:5px;color:rgba(12,20,32,.66);font-size:12px;line-height:1.45}
 @media(max-width:560px){.job-documents{gap:5px}.job-document-link{min-height:32px}}
+
+.dialog-grid textarea{display:block;width:100%;max-width:100%;min-height:130px;padding:10px;border:1px solid rgba(12,20,32,.22);border-radius:7px;background:rgba(255,255,255,.72);color:var(--ink);font:inherit;font-size:13px;line-height:1.5;resize:vertical}

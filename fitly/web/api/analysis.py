@@ -1,5 +1,5 @@
 """Анализ резюме: JSON с текстами или multipart-форма с PDF."""
-from ... import config, database, tracker
+from ... import api_client, config, database, tracker
 from ...analysis import analyze as run_analysis
 from ...documents import normalize_input_text, parse_multipart, resolve_input_text
 from ..request import HttpError
@@ -28,10 +28,10 @@ def complete_analysis(handler, resume, vacancy, uploaded_documents=None):
 
     _check_user_quota(handler)
     handler.check_rate_limit("analyze")
-    result = run_analysis(resume, vacancy)
-    if result.get("error"):
-        handler.send_json(result, 422)
-        return
+    try:
+        result = run_analysis(resume, vacancy)
+    except api_client.APIClientError as exc:
+        raise HttpError(503, api_client.PUBLIC_UNAVAILABLE_MESSAGE) from exc
 
     # Анализ и карточка создаются одной транзакцией: нельзя получить сохранённый
     # анализ без вакансии в трекере или карточку без связанного анализа.

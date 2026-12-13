@@ -26,7 +26,6 @@
 <a href="letter.html" aria-current="page" data-label="Письмо">Письмо</a>
 <a href="interview.html" data-label="Тренажёр">Тренажёр</a>
 <a href="tracker.html" data-label="Трекер">Трекер</a>
-<a href="dashboard.html" data-label="Кабинет">Кабинет</a>
 </nav>
 <div class="nav-cta"><a class="btn btn-primary btn-sm" href="analysis.html">Начать анализ</a></div>
 <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav" aria-label="Открыть меню"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -38,16 +37,6 @@
 <p>Письмо собирается только из подтверждённых фактов анализа. Проверьте и отредактируйте текст перед отправкой.</p>
 </div></div>
 <div class="shell work">
-<aside class="aside" aria-label="Подсказки по письму">
-<div class="aside-box">
-<p class="aside-title">Структура письма</p>
-<span class="aside-link">1. Зачем пишете</span>
-<span class="aside-link">2. Подтверждённый опыт</span>
-<span class="aside-link">3. Ответ на пробелы</span>
-<span class="aside-link">4. Следующий шаг</span>
-</div>
-<p class="aside-note">Объём письма 300–1000 символов. Не повторяйте резюме целиком: два-три подтверждённых факта по главным требованиям вакансии.</p>
-</aside>
 <div>
 <div class="panel">
 <div class="panel-head"><div><h2>Параметры</h2><p>Выберите вакансию из трекера: письмо соберётся по её анализу. Должность и компанию можно исправить.</p></div></div>
@@ -81,7 +70,7 @@
 <button class="btn btn-ghost btn-sm" id="downloadLetterBtn" type="button" disabled>Скачать .txt</button>
 </div>
 <ul class="letter-warnings" id="letterWarnings" hidden></ul>
-<div class="letter-out" id="letterOut" role="region" aria-live="polite" aria-label="Текст письма">Нажмите «Сформировать письмо», чтобы получить черновик по анализу выбранной вакансии.</div>
+<textarea class="letter-out" id="letterOut" aria-label="Текст сопроводительного письма" aria-describedby="letterMeta" placeholder="Нажмите «Сформировать письмо», чтобы получить черновик по анализу выбранной вакансии." spellcheck="true" rows="12"></textarea>
 </div>
 </div>
 </div>

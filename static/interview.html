@@ -26,7 +26,6 @@
 <a href="letter.html" data-label="Письмо">Письмо</a>
 <a href="interview.html" aria-current="page" data-label="Тренажёр">Тренажёр</a>
 <a href="tracker.html" data-label="Трекер">Трекер</a>
-<a href="dashboard.html" data-label="Кабинет">Кабинет</a>
 </nav>
 <div class="nav-cta"><a class="btn btn-primary btn-sm" href="analysis.html">Начать анализ</a></div>
 <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav" aria-label="Открыть меню"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -35,24 +34,14 @@
 <main id="main">
 <div class="page-head"><div class="shell">
 <h1><span class="head-ico head-ico--lime" aria-hidden="true"><img class="ico" src="assets/icon_man.svg" alt="" width="20" height="20"></span>Тренировка собеседования</h1>
-<p>Выберите желаемую вакансию — вопросы будут основаны на её требованиях и результатах анализа резюме.</p>
+<p>Вопросы проверяют профильные знания, понимание технологий и умение решать рабочие задачи по требованиям вакансии.</p>
 </div></div>
 <div class="shell work">
-<aside class="aside" aria-label="План сессии">
-<div class="aside-box">
-<p class="aside-title">План сессии</p>
-<button class="aside-link" type="button" data-q="0" aria-current="true" disabled>1. Вопрос</button>
-<button class="aside-link" type="button" data-q="1" disabled>2. Вопрос</button>
-<button class="aside-link" type="button" data-q="2" disabled>3. Вопрос</button>
-<button class="aside-link" type="button" data-q="3" disabled>4. Вопрос</button>
-</div>
-<p class="aside-note">В сессии четыре неповторяющихся вопроса. После четвёртого ответа появится итоговая оценка.</p>
-</aside>
 <div class="interview">
 <section class="panel" id="interviewSetup" aria-labelledby="interviewSetupTitle">
 <p class="q-no">Подготовка к собеседованию</p>
 <h2 class="q-text" id="interviewSetupTitle">Выберите желаемую вакансию</h2>
-<p class="hint">Вопросы будут составлены по требованиям из анализа именно этой вакансии, сохранённого в трекере.</p>
+<p class="hint">Вопросы будут составлены по профессиональным требованиям из анализа именно этой вакансии, сохранённого в трекере.</p>
 <div class="field">
 <label for="interviewJobSelect">Желаемая вакансия</label>
 <select id="interviewJobSelect" aria-describedby="interviewJobHint">
@@ -71,10 +60,10 @@
 <h2 class="q-text" id="qText">Выберите вакансию, чтобы подготовить вопросы.</h2>
 <div class="field">
 <label for="answerText">Ваш ответ</label>
-<span class="hint" id="answerHint">Опишите контекст, свою задачу, конкретные действия и результат.</span>
+<span class="hint" id="answerHint">Ответьте по существу. Достаточно 1–5 предложений.</span>
 <textarea id="answerText" aria-describedby="answerHint answerCount" disabled></textarea>
 <p class="counter" id="answerCount">0 символов</p>
-<p class="field-error" id="answerError">Напишите ответ не короче 30 символов или пропустите вопрос.</p>
+
 </div>
 <div class="feedback" id="feedback" role="status" aria-live="polite">
 <strong id="feedbackTitle">Ответ принят</strong>
@@ -108,13 +97,11 @@
 </section>
 <aside class="panel" id="timerPanel" aria-label="Таймер и подсказки" hidden>
 <span class="label label-ico"><span class="step-ico" aria-hidden="true"><img class="ico" src="assets/icon_clock.svg" alt="" width="20" height="20"></span>Время на ответ</span>
-<p class="timer" id="timer">02:00</p>
-<button class="btn btn-ghost btn-sm" id="timerBtn" type="button">Запустить таймер</button>
+<p class="timer" id="timer">12:00</p>
 <ul class="tips">
-<li>Начните с короткого контекста задачи.</li>
-<li>Отделите свой вклад от работы команды.</li>
-<li>Назовите измеримый результат.</li>
-<li>Не приписывайте себе незнакомые инструменты.</li>
+<li>Сразу ответьте на поставленный вопрос.</li>
+<li>Коротко объясните ключевой принцип.</li>
+<li>При необходимости уточните ожидаемый результат.</li>
 </ul>
 </aside>
 </div>

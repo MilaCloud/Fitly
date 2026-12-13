@@ -13,6 +13,7 @@
   var form = document.getElementById("jobForm");
   var titleEl = document.getElementById("jobTitle");
   var companyEl = document.getElementById("jobCompany");
+  var vacancyTextEl = document.getElementById("vacancyText");
   var statusEl = document.getElementById("jobStatus");
   var resumePdfEl = document.getElementById("resumePdf");
   var vacancyPdfEl = document.getElementById("vacancyPdf");
@@ -270,12 +271,12 @@
       if (editingId) {
         payload = await request(API_URL + "/" + encodeURIComponent(editingId), {
           method: "PATCH",
-          body: JSON.stringify({ title: title, company: company, status: statusEl.value })
+          body: JSON.stringify({ title: title, company: company, status: statusEl.value, vacancy_text: vacancyTextEl.value })
         });
       } else {
         payload = await request(API_URL, {
           method: "POST",
-          body: JSON.stringify({ title: title, company: company, status: statusEl.value })
+          body: JSON.stringify({ title: title, company: company, status: statusEl.value, vacancy_text: vacancyTextEl.value })
         });
       }
     } catch (error) {

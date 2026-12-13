@@ -27,7 +27,6 @@
       <a href="letter.html" data-label="Письмо">Письмо</a>
       <a href="interview.html" data-label="Тренажёр">Тренажёр</a>
       <a href="tracker.html" aria-current="page" data-label="Трекер">Трекер</a>
-      <a href="dashboard.html" data-label="Кабинет">Кабинет</a>
     </nav>
     <div class="nav-cta"><a class="btn btn-primary btn-sm" href="analysis.html">Начать анализ</a></div>
     <button class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav" aria-label="Открыть меню"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -78,6 +77,7 @@
     <div class="dialog-grid">
       <div class="field"><label for="jobTitle">Должность (из вакансии)</label><input type="text" id="jobTitle" maxlength="160" autocomplete="organization-title" required></div>
       <div class="field"><label for="jobCompany">Компания (из вакансии)</label><input type="text" id="jobCompany" maxlength="160" autocomplete="organization" required></div>
+      <div class="field field--full"><label for="vacancyText">Описание вакансии (текст)</label><textarea id="vacancyText" rows="7" maxlength="30000" placeholder="Вставьте текст вакансии — его можно будет изменить при редактировании карточки."></textarea></div>
       <div class="field"><label for="resumePdf">Резюме (PDF)</label><input type="file" id="resumePdf" accept="application/pdf,.pdf"><span class="hint" id="resumePdfHint">Можно прикрепить файл размером до 10 МБ.</span><span class="file-current" id="resumePdfCurrent"></span></div>
       <div class="field"><label for="vacancyPdf">Вакансия (PDF)</label><input type="file" id="vacancyPdf" accept="application/pdf,.pdf"><span class="hint" id="vacancyPdfHint">Полное описание вакансии в формате PDF, до 10 МБ.</span><span class="file-current" id="vacancyPdfCurrent"></span></div>
       <div class="field"><label for="jobStatus">Категория</label>

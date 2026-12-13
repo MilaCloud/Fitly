@@ -22,9 +22,8 @@ MAX_PDF_SIZE = 10 * 1024 * 1024
 MAX_MULTIPART_SIZE = 2 * MAX_PDF_SIZE + 128 * 1024
 MAX_PDF_PAGES = 80
 MAX_JSON_BODY = 1_000_000
-MAX_PATCH_BODY = 10_000
+MAX_PATCH_BODY = 100_000
 MIN_TEXT_LENGTH = 80        # минимальная длина резюме и вакансии
-MIN_ANSWER_LENGTH = 30      # минимальная длина ответа в тренажёре
 
 
 def _env_flag(name, default):

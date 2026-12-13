@@ -38,7 +38,7 @@ class HeaderStabilityTests(unittest.TestCase):
             for label, text in re.findall(r'<a href="[^"]+"(?: aria-current="page")? data-label="([^"]+)">([^<]+)</a>',
                                           header_nav(read(page))):
                 self.assertEqual(label, text, page.name)
-            self.assertEqual(header_nav(read(page)).count("data-label="), 6, page.name)
+            self.assertEqual(header_nav(read(page)).count("data-label="), 5, page.name)
 
     def test_every_page_has_right_header_block(self):
         # Без .nav-cta меню на странице прижималось бы к правому краю и сдвигалось относительно других страниц.

@@ -35,6 +35,7 @@ input[type=email],input[type=password],.password-wrap input{width:100%;min-heigh
 .header .nav-user{gap:10px}
 .header .nav-user-name{
   display:inline-flex;
+  text-decoration:none;
   align-items:center;
   min-height:44px;
   max-width:180px;
@@ -57,7 +58,7 @@ input[type=email],input[type=password],.password-wrap input{width:100%;min-heigh
 .header .nav-user .btn:hover{background:#1D3211}
 @media(max-width:860px){
   .header .nav-cta{display:flex;margin-left:0}
-  .header .nav-user-name{display:none}
+  .header .nav-user-name{display:inline-flex;max-width:clamp(72px,22vw,150px);min-height:40px;padding:0 10px;font-size:13px}
   .header .nav-cta>.btn-primary{display:none}
   .header .nav-cta~.menu-btn{margin-left:0}
 }
@@ -67,6 +68,7 @@ input[type=email],input[type=password],.password-wrap input{width:100%;min-heigh
 .header .nav-user{display:flex;align-items:center;gap:clamp(7px,.6vw,12px)}
 .header .nav-user-name{
   display:inline-flex;
+  text-decoration:none;
   align-items:center;
   min-height:44px;
   max-width:180px;
@@ -97,7 +99,7 @@ input[type=email],input[type=password],.password-wrap input{width:100%;min-heigh
 @media(max-width:1180px){
   .header .nav-cta{display:flex;margin-left:auto;gap:8px}
   .header .nav-cta>.btn-primary{display:none}
-  .header .nav-user-name{display:none}
+  .header .nav-user-name{display:inline-flex;max-width:clamp(72px,22vw,150px);min-height:40px;padding:0 10px;font-size:13px}
   .header .nav-cta~.menu-btn{margin-left:0}
 }
 @media(max-width:560px){

@@ -39,6 +39,7 @@ def create_job(handler):
         data.get("status", "planned"),
         handler.context.database_file,
         user_id=handler.user_id,
+        vacancy_text=data.get("vacancy_text", ""),
     )
     handler.send_json({"job": job}, 201)
 
@@ -62,6 +63,16 @@ def update_job(handler, job_id):
                 data.get("company", current["company"]),
                 data.get("status", current["status"]),
                 database_file,
+                vacancy_text=data.get("vacancy_text") if "vacancy_text" in data else None,
+            )
+        elif "vacancy_text" in data:
+            current = tracker_service.get_job(job_id, database_file, handler.user_id)
+            if current is None:
+                raise HttpError(404, JOB_NOT_FOUND)
+            job = database.update_job(
+                job_id, current["title"], current["company"],
+                data.get("status", current["status"]), database_file,
+                vacancy_text=data.get("vacancy_text"),
             )
         else:
             job = database.move_job(job_id, data.get("status"), database_file)
