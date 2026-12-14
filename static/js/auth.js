@@ -66,10 +66,8 @@ function logout() {
     .finally(function () { window.location.assign("/index.html"); });
 }
 
-/* Кнопка «Начать анализ» остаётся; слева от неё появляется имя и «Выйти» или «Войти».
-   Кнопка одна на все ширины экрана: на мобильных css/auth.css оставляет
-   в .nav-cta только её, пряча «Начать анализ» и имя.
-   Блок один: при повторном вызове он перерисовывается на месте, а не добавляется заново. */
+/* Для авторизованного пользователя скрываем «Начать анализ».
+   Гостю эта кнопка остаётся доступной. Блок пользователя перерисовывается на месте. */
 var renderedKey = null;
 
 function renderUser(user, animate) {
@@ -78,6 +76,9 @@ function renderUser(user, animate) {
   var key = userKey(user);
   if (key === renderedKey) return;   /* ничего не изменилось: шапку не трогаем */
   renderedKey = key;
+  var startButton = slot.querySelector(":scope > .btn-primary");
+  if (startButton) startButton.hidden = Boolean(user);
+
   var box = slot.querySelector(".nav-user");
   if (!box) {
     box = document.createElement("div");

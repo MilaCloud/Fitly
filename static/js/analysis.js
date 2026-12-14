@@ -9,6 +9,7 @@ var vacancyPdf = document.getElementById("vacancyPdf");
 var resumePdfName = document.getElementById("resumePdfName");
 var vacancyPdfName = document.getElementById("vacancyPdfName");
 var resumePdfClear = document.getElementById("resumePdfClear");
+var vacancyPdfClear = document.getElementById("vacancyPdfClear");
 /* Единое поле резюме: источник — либо текст, либо файл. Набранный текст при выборе
    файла не теряется: он сохраняется и возвращается в поле, если файл убрать. */
 var resumeTypedText = "";
@@ -66,6 +67,7 @@ function syncResumeSource() {
     pair[0].addEventListener("change", function () {
         updateFileName(pair[0], pair[1]);
         if (pair[0] === resumePdf) syncResumeSource();
+        if (pair[0] === vacancyPdf && vacancyPdfClear) vacancyPdfClear.hidden = !(pair[0].files && pair[0].files[0]);
         clearInterviewContext();
     });
 });
@@ -77,12 +79,22 @@ if (resumePdfClear) resumePdfClear.addEventListener("click", function () {
     resume.focus();
 });
 
+if (vacancyPdfClear) vacancyPdfClear.addEventListener("click", function () {
+    vacancyPdf.value = "";
+    updateFileName(vacancyPdf, vacancyPdfName);
+    vacancyPdfClear.hidden = true;
+    clearInterviewContext();
+    cancelImport();
+    vacancy.focus();
+});
+
 function clearSelectedFiles() {
     hhUrl.value = "";
     resumePdf.value = "";
     vacancyPdf.value = "";
     updateFileName(resumePdf, resumePdfName);
     updateFileName(vacancyPdf, vacancyPdfName);
+    if (vacancyPdfClear) vacancyPdfClear.hidden = true;
     resumeTypedText = "";
     resume.readOnly = false;
     resume.required = true;
@@ -157,6 +169,7 @@ hhLoad.addEventListener("click", async function () {
         }
         vacancyPdf.value = "";
         updateFileName(vacancyPdf, vacancyPdfName);
+        if (vacancyPdfClear) vacancyPdfClear.hidden = true;
         clearError();
         clearOutput();
         O.setError(vacancy, "vacancyError", false);

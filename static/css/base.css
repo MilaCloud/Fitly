@@ -109,11 +109,9 @@ button,input,textarea,select{font:inherit;color:inherit}
 .panel-head p{font-size:14px;color:var(--muted);margin:4px 0 0}
 /* forms */
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4)}
-.analysis-file-fields{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4);margin-top:var(--s3)}
-.analysis-file-fields input[type=file]{display:block;width:100%;min-height:44px;padding:8px 10px;background:var(--surface);border:1px dashed var(--line-strong);border-radius:var(--r);font-size:13px}
-.analysis-file-fields input[type=file]:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
 .resume-file-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);margin-top:var(--s2)}
 .resume-file-row .file-current{margin-top:0}
+.resume-file-row .counter{margin:0 0 0 auto;align-self:center;white-space:nowrap}
 .resume-file-row input[type=file]:focus-visible+.file-current{outline:2px solid var(--primary)}
 .resume-input textarea[readonly]{opacity:.6;cursor:not-allowed}
 .file-current{display:block;min-height:20px;margin-top:4px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
@@ -122,7 +120,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 textarea,input[type=text],select{width:100%;min-height:44px;padding:11px 12px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r)}
 textarea{min-height:230px;resize:vertical;line-height:1.55}
 textarea:focus,input:focus,select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
-.counter{font-size:12px;color:var(--muted);margin-top:6px;text-align:right}
+.counter{font-size:12px;color:var(--muted);margin:6px 0 0;text-align:right;line-height:1.2}
 .field-error{display:none;align-items:center;gap:6px;margin-top:6px;font-size:13px;font-weight:600;color:var(--risk)}
 .field-error.is-shown{display:flex}
 .is-invalid{border-color:var(--risk)!important}
@@ -163,6 +161,7 @@ td strong{color:var(--ink)}
 /* letter */
 .letter-out{background:var(--surface-alt);border:1px solid var(--line);border-radius:var(--r);padding:var(--s4);font-size:15px;line-height:1.7;white-space:pre-wrap;min-height:200px}
 textarea.letter-out{display:block;width:100%;box-sizing:border-box;min-height:260px;resize:vertical;font-family:inherit;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.letter-output-actions{display:flex;justify-content:flex-end;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s2)}
 /* interview */
 .interview{display:grid;grid-template-columns:1fr 300px;gap:var(--s3)}
 .q-no{font-size:13px;font-weight:600;color:var(--primary);margin-bottom:var(--s2)}
@@ -232,7 +231,7 @@ footer{background:var(--ink);color:#B8C3D4;padding:var(--s6) 0 var(--s4)}
 .nav.is-open a{min-height:48px}
 .menu-btn{display:flex}
 .hero-grid{grid-template-columns:1fr;padding:var(--s5) 0}
-.grid-3,.fields,.analysis-file-fields,.two,.stats{grid-template-columns:1fr}
+.grid-3,.fields,.two,.stats{grid-template-columns:1fr}
 .result-top{grid-template-columns:1fr}
 }
 @media(max-width:560px){
@@ -419,8 +418,6 @@ a.card--forest h3{color:var(--lime)}
 .preview .badge,.preview .badge.ok,.preview .badge.part,.preview .badge.no{background:var(--ink);color:#fff;border:1px solid var(--ink);border-style:solid;justify-content:center;min-width:120px;padding:7px 18px}
 .preview .score-head{padding-bottom:var(--s3);margin-bottom:var(--s2)}
 .fields{align-items:start}
-.fields-aligned>.field{display:grid;grid-template-rows:subgrid;grid-row:span 5;row-gap:0;min-width:0}
-.fields-aligned .field textarea{width:100%}
 .hh-import{margin-bottom:var(--s4)}
 .hh-import-row{display:flex;gap:var(--s2)}
 .hh-import-row input{min-width:0;font-size:14px}
@@ -429,7 +426,6 @@ a.card--forest h3{color:var(--lime)}
 .hh-import .hint:empty{margin:0}
 .hh-import .hint.is-error{color:var(--risk)}
 @media(max-width:560px){.hh-import-row{flex-direction:column}}
-@supports not (grid-template-rows:subgrid){.fields-aligned .hint{min-height:3.4em}}
 
 /* ---- правки: шапка таблицы, кнопка трекера, выравнивание тренажёра ---- */
 .table-scroll th{background:var(--ink);color:#fff;border-bottom-color:var(--ink)}

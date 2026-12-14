@@ -66,11 +66,13 @@
 <div class="panel">
 <div class="panel-head">
 <div><h2>Результат</h2><p id="letterMeta">Письмо ещё не сформировано.</p></div>
-<button class="btn btn-ghost btn-sm" id="copyBtn" type="button" disabled>Скопировать текст</button>
-<button class="btn btn-ghost btn-sm" id="downloadLetterBtn" type="button" disabled>Скачать .txt</button>
 </div>
 <ul class="letter-warnings" id="letterWarnings" hidden></ul>
 <textarea class="letter-out" id="letterOut" aria-label="Текст сопроводительного письма" aria-describedby="letterMeta" placeholder="Нажмите «Сформировать письмо», чтобы получить черновик по анализу выбранной вакансии." spellcheck="true" rows="12"></textarea>
+<div class="letter-output-actions">
+<button class="btn btn-ghost btn-sm" id="copyBtn" type="button" disabled>Скопировать текст</button>
+<button class="btn btn-ghost btn-sm" id="downloadLetterBtn" type="button" disabled>Скачать .txt</button>
+</div>
 </div>
 </div>
 </div>
@@ -80,7 +82,6 @@
 <div class="foot foot--simple">
 <div class="foot-brand">
 <a class="logo" href="index.html"><img class="logo-mark" src="assets/logo.svg" alt="" width="40" height="40">Fitly</a>
-<p>Интеллектуальный помощник для анализа резюме, подготовки к собеседованию и управления поиском работы. Учебный проект стартап-интенсива.</p>
 </div>
 <nav class="foot-nav" aria-label="Разделы продукта">
 <b>Продукт</b>

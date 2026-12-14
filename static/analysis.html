@@ -51,37 +51,36 @@
 </div>
 <p class="hint" id="hhStatus" role="status" aria-live="polite"></p>
 </div>
-<div class="fields fields-aligned">
+<div class="fields">
 <div class="field resume-input" id="resumeField">
 <label for="resumeText">Резюме — текст или файл</label>
 <span class="hint" id="resumeHint">Вставьте текст резюме или прикрепите PDF/DOCX — что-то одно. Минимум 80 символов.</span>
 <textarea id="resumeText" aria-describedby="resumeHint resumeCount resumePdfName" required placeholder="Вставьте текст резюме сюда…"></textarea>
+
 <div class="resume-file-row">
 <label class="btn btn-ghost btn-sm" for="resumePdf">Прикрепить PDF или DOCX</label>
 <input type="file" id="resumePdf" class="sr-only" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="resumeHint resumePdfName">
 <span class="file-current" id="resumePdfName" aria-live="polite">Файл не выбран</span>
 <button class="btn btn-ghost btn-sm" id="resumePdfClear" type="button" hidden>Убрать файл</button>
-</div>
 <p class="counter" id="resumeCount">0 символов</p>
+</div>
 <p class="field-error" id="resumeError"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>Добавьте текст резюме не менее 80 символов или загрузите PDF с текстовым содержимым.</p>
 </div>
 <div class="field">
 <label for="vacancyText">Текст вакансии</label>
 <span class="hint" id="vacancyHint">Полное описание вакансии. Лучше вставить раздел с требованиями или списком навыков.</span>
-<textarea id="vacancyText" aria-describedby="vacancyHint vacancyCount" required></textarea>
+<textarea id="vacancyText" aria-describedby="vacancyHint vacancyCount vacancyPdfName vacancyPdfHint" required></textarea>
+
+<div class="resume-file-row">
+<label class="btn btn-ghost btn-sm" for="vacancyPdf">Прикрепить PDF или DOCX</label>
+<input type="file" id="vacancyPdf" class="sr-only" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="vacancyHint vacancyPdfName vacancyPdfHint">
+<span class="file-current" id="vacancyPdfName" aria-live="polite">Файл не выбран</span>
+<button class="btn btn-ghost btn-sm" id="vacancyPdfClear" type="button" hidden>Убрать файл</button>
 <p class="counter" id="vacancyCount">0 символов</p>
+</div>
 <p class="field-error" id="vacancyError"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>Добавьте описание вакансии не менее 80 символов или загрузите PDF с текстовым содержимым.</p>
 </div>
 </div>
-<div class="analysis-file-fields" aria-label="Загрузка вакансии из файла">
-<div class="field">
-<label for="vacancyPdf">Загрузить вакансию (PDF или DOCX)</label>
-<input type="file" id="vacancyPdf" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="vacancyPdfHint vacancyPdfName">
-<span class="hint" id="vacancyPdfHint">До 10 МБ. Можно загрузить полное описание вакансии.</span>
-<span class="file-current" id="vacancyPdfName" aria-live="polite">Файл не выбран</span>
-</div>
-</div>
-<p class="hint resume-disclaimer">Сервис не добавляет в резюме навыки, которых нет в исходном тексте. Все формулировки нужно проверить перед отправкой работодателю.</p>
 <div class="form-actions">
 <button class="btn btn-ghost" id="resetBtn" type="button">Очистить поля</button>
 <button class="btn btn-primary" id="analyzeBtn" type="button">Проанализировать резюме</button>
@@ -136,7 +135,6 @@
 <div class="foot foot--simple">
 <div class="foot-brand">
 <a class="logo" href="index.html"><img class="logo-mark" src="assets/logo.svg" alt="" width="40" height="40">Fitly</a>
-<p>Интеллектуальный помощник для анализа резюме, подготовки к собеседованию и управления поиском работы. Учебный проект стартап-интенсива.</p>
 </div>
 <nav class="foot-nav" aria-label="Разделы продукта">
 <b>Продукт</b>
