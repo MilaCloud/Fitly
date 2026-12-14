@@ -8,16 +8,43 @@ _VACANCY_PATH = re.compile(r"/vacancy/([0-9]+)/?")
 _BAD_URL_CHAR = re.compile(r'[\s\x00-\x1f\x7f-\x9f\\<>"`{}|^]|%(?![0-9a-fA-F]{2})')
 
 
+_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_HH_DOMAIN = "hh.ru"
+
+
+def is_hh_host(host: object) -> bool:
+    """True для hh.ru и его настоящих поддоменов (www., spb., novosibirsk. и т. п.).
+
+    Сравнение идёт по целым меткам домена: «hh.ru.example.com», «not-hh.ru» и «fakehh.ru»
+    не проходят, потому что оканчиваются не на «.hh.ru» и не равны «hh.ru».
+    """
+    if not isinstance(host, str) or not host.isascii() or len(host) > 253:
+        return False
+    host = host.lower()
+    if host != _HH_DOMAIN and not host.endswith("." + _HH_DOMAIN):
+        return False
+    labels = host.split(".")
+    return all(_HOST_LABEL.fullmatch(label) for label in labels)
+
+
 def vacancy_id(url: object) -> str:
-    """Не допускаем учётные данные, порты и поддомены. В сеть уходит только ID."""
+    """Принимает ссылку https://hh.ru|*.hh.ru/vacancy/<id>. В сеть уходит только числовой ID.
+
+    Регион в поддомене (spb., ufa., …) на данные вакансии не влияет: HH API отдаёт вакансию
+    по ID с единого адреса api.hh.ru, поэтому поддомен только проверяется и отбрасывается.
+    Учётные данные, порты и IP-адреса не допускаются.
+    """
     if not isinstance(url, str) or len(url) > 4096 or _BAD_URL_CHAR.search(url):
         raise ValueError("Вставьте корректную ссылку на вакансию с hh.ru.")
     try:
-        parts = urlsplit(url)
+        parts = urlsplit(url.strip())
+        host = parts.hostname
+        parts.port  # noqa: B018 - проверка числового порта; сам порт запрещён ниже
     except ValueError as exc:
         raise ValueError("Некорректная ссылка на вакансию.") from exc
-    if parts.scheme != "https" or parts.netloc.lower() not in {"hh.ru", "www.hh.ru"}:
-        raise ValueError("Нужна ссылка с https://hh.ru или https://www.hh.ru.")
+    # netloc без «@», «:» и «[» исключает логин, пароль, порт и IPv6-литералы.
+    if parts.scheme != "https" or not host or re.search(r"[@:\[\]]", parts.netloc) or not is_hh_host(host):
+        raise ValueError("Нужна ссылка с https://hh.ru или поддомена hh.ru, например https://spb.hh.ru.")
     match = _VACANCY_PATH.fullmatch(parts.path)
     if not match:
         raise ValueError("Нужна ссылка на вакансию с числовым ID, например https://hh.ru/vacancy/123456789.")

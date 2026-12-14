@@ -14,6 +14,7 @@
   var titleEl = document.getElementById("jobTitle");
   var companyEl = document.getElementById("jobCompany");
   var vacancyTextEl = document.getElementById("vacancyText");
+  var resumeTextEl = document.getElementById("resumeText");
   var statusEl = document.getElementById("jobStatus");
   var resumePdfEl = document.getElementById("resumePdf");
   var vacancyPdfEl = document.getElementById("vacancyPdf");
@@ -27,6 +28,9 @@
   var notice = document.getElementById("trackerNotice");
   var lastFocus = null;
   var draggedJobId = null;
+  // Тексты, загруженные в форму из сохранённой карточки. Нужны, чтобы отличить «пользователь
+  // сам стёр текст» от «текст не загрузился» и никогда не затирать сохранённое пустым значением.
+  var loadedTexts = { vacancy_text: null, resume_text: null };
 
   function showNotice(message, kind) {
     if (!message) {
@@ -218,12 +222,32 @@
     return payload;
   }
 
+  // Тексты в теле запроса. Поле из карточки, которое не загружалось в форму, не отправляется
+  // вовсе; стёртый пользователем текст помечается clear_*, иначе сервер оставит сохранённое.
+  function textPayload() {
+    var body = {};
+    [["vacancy_text", vacancyTextEl], ["resume_text", resumeTextEl]].forEach(function (pair) {
+      var field = pair[0];
+      var value = pair[1].value;
+      if (editIdEl.value && loadedTexts[field] === null) return;
+      body[field] = value;
+      if (editIdEl.value && !value.trim() && loadedTexts[field] && loadedTexts[field].trim()) {
+        body["clear_" + field] = true;
+      }
+    });
+    return body;
+  }
+
   function openDialog(status, job) {
     lastFocus = document.activeElement;
     form.reset();
     editIdEl.value = job ? job.id : "";
     titleEl.value = job ? job.title : "";
     companyEl.value = job ? job.company : "";
+    loadedTexts.vacancy_text = job && typeof job.vacancy_text === "string" ? job.vacancy_text : null;
+    loadedTexts.resume_text = job && typeof job.resume_text === "string" ? job.resume_text : null;
+    vacancyTextEl.value = loadedTexts.vacancy_text || "";
+    resumeTextEl.value = loadedTexts.resume_text || "";
     statusEl.value = (job && job.status) || status || "planned";
     setCurrentDocumentHint(resumePdfCurrent, Boolean(job && job.has_resume_pdf), "PDF резюме");
     setCurrentDocumentHint(vacancyPdfCurrent, Boolean(job && job.has_vacancy_pdf), "PDF вакансии");
@@ -271,12 +295,12 @@
       if (editingId) {
         payload = await request(API_URL + "/" + encodeURIComponent(editingId), {
           method: "PATCH",
-          body: JSON.stringify({ title: title, company: company, status: statusEl.value, vacancy_text: vacancyTextEl.value })
+          body: JSON.stringify(Object.assign({ title: title, company: company, status: statusEl.value }, textPayload()))
         });
       } else {
         payload = await request(API_URL, {
           method: "POST",
-          body: JSON.stringify({ title: title, company: company, status: statusEl.value, vacancy_text: vacancyTextEl.value })
+          body: JSON.stringify(Object.assign({ title: title, company: company, status: statusEl.value }, textPayload()))
         });
       }
     } catch (error) {

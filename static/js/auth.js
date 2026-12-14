@@ -16,7 +16,7 @@ window.fetch = function (input, init) {
   return originalFetch(input, init).then(function (response) {
     var url = typeof input === "string" ? input : (input && input.url) || "";
     var isAuthCall = url.indexOf("/api/auth/") !== -1;
-    if (response.status === 401 && url.indexOf("/api/") !== -1 && !isAuthCall && url !== "/api/hh/vacancy") goToLogin();
+    if (response.status === 401 && url.indexOf("/api/") !== -1 && !isAuthCall) goToLogin();
     return response;
   });
 };

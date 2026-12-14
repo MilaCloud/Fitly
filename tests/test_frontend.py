@@ -67,5 +67,23 @@ class LetterHintTests(unittest.TestCase):
         self.assertIn(expected, read(STATIC / "letter.html"))
 
 
+class TrackerTextDisplayTests(unittest.TestCase):
+    def test_tracker_cards_keep_text_only_in_edit_dialog(self):
+        script = read(STATIC / "js" / "tracker.js")
+        css = read(STATIC / "css" / "tracker.css")
+        html = read(STATIC / "tracker.html")
+
+        # Полный текст остаётся в форме редактирования, но не выводится на карточках.
+        self.assertIn('vacancyTextEl.value = loadedTexts.vacancy_text || "";', script)
+        self.assertIn('resumeTextEl.value = loadedTexts.resume_text || "";', script)
+        self.assertIn('id="vacancyText"', html)
+        self.assertIn('id="resumeText"', html)
+        self.assertNotIn("createTextDisclosure", script)
+        card_code = script.split("function createJobCard(job)", 1)[1].split("function render()", 1)[0]
+        self.assertNotIn("job.vacancy_text", card_code)
+        self.assertNotIn("job.resume_text", card_code)
+        self.assertNotIn("job-text-disclosure", css)
+
+
 if __name__ == "__main__":
     unittest.main()

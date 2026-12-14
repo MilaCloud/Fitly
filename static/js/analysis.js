@@ -78,7 +78,6 @@ if (resumePdfClear) resumePdfClear.addEventListener("click", function () {
 });
 
 function clearSelectedFiles() {
-    hhUrl.value = "";
     resumePdf.value = "";
     vacancyPdf.value = "";
     updateFileName(resumePdf, resumePdfName);
@@ -92,91 +91,6 @@ function clearSelectedFiles() {
 
 O.count(resume, "resumeCount");
 O.count(vacancy, "vacancyCount");
-
-var hhUrl = document.getElementById("hhUrl");
-var hhLoad = document.getElementById("hhLoad");
-var hhStatus = document.getElementById("hhStatus");
-var hhRequest = null;
-
-function importStatus(message, failed) {
-    hhStatus.classList.toggle("is-error", Boolean(failed));
-    hhStatus.textContent = message;
-}
-
-function cancelImport() {
-    // Запрос к HH уже отправлен. Дочитаем ответ, но не применим его к изменённой форме.
-    if (hhRequest) {
-        hhRequest = null;
-        analyzeBtn.disabled = false;
-    }
-    hhLoad.disabled = analyzeBtn.disabled;
-    importStatus("");
-}
-
-// Поздний ответ не должен затирать правки, новый файл, сброс или пример.
-[hhUrl, vacancy].forEach(function (field) { field.addEventListener("input", cancelImport); });
-vacancyPdf.addEventListener("change", cancelImport);
-hhUrl.addEventListener("keydown", function (event) {
-    if (event.key === "Enter" && !event.isComposing) {
-        event.preventDefault();
-        hhLoad.click();
-    }
-});
-
-hhLoad.addEventListener("click", async function () {
-    var url = hhUrl.value.trim();
-    if (!url) {
-        importStatus("Вставьте ссылку на вакансию с hh.ru.", true);
-        hhUrl.focus();
-        return;
-    }
-    var request = new AbortController();
-    hhRequest = request;
-    hhLoad.disabled = true;
-    analyzeBtn.disabled = true;
-    importStatus("Загружаем вакансию…");
-    var timer = setTimeout(function () { request.abort(); }, 15000);
-    try {
-        var response = await fetch("/api/hh/vacancy", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url: url }), signal: request.signal
-        });
-        var data = await response.json();
-        if (hhRequest !== request) return;
-        if (response.status === 401) {
-            importStatus("Сессия истекла. Войдите в аккаунт в другой вкладке и повторите загрузку.", true);
-            return;
-        }
-        if (!response.ok || !data || data.error || typeof data.text !== "string" || !data.text.trim()) {
-            importStatus((data && data.error) || "Не удалось получить текст вакансии.", true);
-            return;
-        }
-        if (vacancyPdf.files.length && !window.confirm("Заменить выбранный файл вакансии текстом с HH.ru?")) {
-            importStatus("Импорт отменён. Файл сохранён.");
-            return;
-        }
-        vacancyPdf.value = "";
-        updateFileName(vacancyPdf, vacancyPdfName);
-        clearError();
-        clearOutput();
-        O.setError(vacancy, "vacancyError", false);
-        vacancy.value = data.text;
-        vacancy.dispatchEvent(new Event("input"));
-        importStatus("Вакансия загружена. Проверьте текст перед анализом.");
-        vacancy.focus();
-    } catch (error) {
-        if (hhRequest !== request) return;
-        importStatus(error.name === "AbortError" ? "Время ожидания истекло. Повторите позже."
-            : "Не удалось загрузить вакансию. Проверьте соединение или вставьте текст вручную.", true);
-    } finally {
-        clearTimeout(timer);
-        if (hhRequest === request) {
-            hhRequest = null;
-            hhLoad.disabled = false;
-            analyzeBtn.disabled = false;
-        }
-    }
-});
 
 function make(tag, className, text) {
     var element = document.createElement(tag);
@@ -424,7 +338,6 @@ document.getElementById("resetBtn").addEventListener("click", function () {
     clearOutput();
     statusBox.classList.remove("is-shown");
     analyzeBtn.disabled = false;
-    hhLoad.disabled = false;
     resume.focus();
 });
 
@@ -447,7 +360,6 @@ analyzeBtn.addEventListener("click", async function () {
         : "Сопоставляем требования и проверяем качество формулировок резюме…";
     statusBox.classList.add("is-shown");
     analyzeBtn.disabled = true;
-    hhLoad.disabled = true;
 
     try {
         var requestOptions = { method: "POST" };
@@ -500,8 +412,7 @@ analyzeBtn.addEventListener("click", async function () {
         if (thisRequest === requestVersion) {
             statusBox.classList.remove("is-shown");
             analyzeBtn.disabled = false;
-            hhLoad.disabled = false;
-        }
+                }
     }
 });
 var printReportBtn = document.getElementById("printReportBtn");
