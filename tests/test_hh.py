@@ -48,6 +48,20 @@ class ContentTests(unittest.TestCase):
         for url in (URL, "https://hh.ru/vacancy/123456789", "HTTPS://HH.RU/vacancy/123456789?from=hh"):
             self.assertEqual(hh.vacancy_id(url), VACANCY["id"])
 
+    def test_regional_subdomains_are_accepted(self):
+        for host in ("novosibirsk", "ufa", "kazan", "spb", "ekaterinburg", "www", "nn", "a.b", "SPB"):
+            for tail in ("/vacancy/123456789", "/vacancy/123456789/", "/vacancy/123456789?from=search&hhtmFrom=main#top"):
+                with self.subTest(host=host, tail=tail):
+                    self.assertEqual(hh.vacancy_id("https://%s.hh.ru%s" % (host, tail)), "123456789")
+
+    def test_only_real_hh_domain_is_a_host(self):
+        for host in ("hh.ru", "www.hh.ru", "spb.hh.ru", "Ufa.HH.RU", "a-b.hh.ru", "x1.y2.hh.ru"):
+            self.assertTrue(hh.is_hh_host(host), host)
+        for host in ("hh.ru.example.com", "not-hh.ru", "fakehh.ru", "hh.ruu", "hh.ru.", ".hh.ru", "..hh.ru",
+                     "a..hh.ru", "-a.hh.ru", "a-.hh.ru", "hh.рф", "hh.com", "ru", "", "xhh.ru", "example.com/hh.ru",
+                     "spb.hh.ru.evil.test", "spb-hh.ru", None, 5):
+            self.assertFalse(hh.is_hh_host(host), host)
+
     def test_text(self):
         data = hh.vacancy_fields(VACANCY)
         self.assertEqual(data["skills"], ["Python", "C++"])
@@ -138,7 +152,12 @@ class ImportTests(unittest.TestCase):
 
     def test_bad_urls_never_make_a_request(self):
         invalid = [None, [], 1, "", "hh.ru/vacancy/1", "http://hh.ru/vacancy/1", "https://hh.ru@evil.test/vacancy/1",
-                   "https://user@hh.ru/vacancy/1", "https://evil.hh.ru/vacancy/1", "https://hh.ru.example/vacancy/1",
+                   "https://user@hh.ru/vacancy/1", "https://hh.ru.example/vacancy/1",
+                   "https://hh.ru.example.com/vacancy/1", "https://not-hh.ru/vacancy/1", "https://fakehh.ru/vacancy/1",
+                   "https://spb.hh.ru.example.com/vacancy/1", "https://spb.hh.ru:8443/vacancy/1",
+                   "https://user:pw@spb.hh.ru/vacancy/1", "https://spb.hh.ru@evil.test/vacancy/1",
+                   "https://evil.test/https://spb.hh.ru/vacancy/1", "http://spb.hh.ru/vacancy/1",
+                   "https://.hh.ru/vacancy/1", "https://spb.hh.ru./vacancy/1", "https://spb.hh.ru/resume/1",
                    "https://127.0.0.1/vacancy/1", "https://hh.ru:443/vacancy/1", "https://[hh.ru/vacancy/1",
                    "https://hh.ru\\@evil.test/vacancy/1", "https://hh.ru/search/vacancy?id=1", "https://hh.ru/resume/1",
                    "https://hh.ru/vacancy/?id=1", "https://hh.ru/vacancy/abc", "https://hh.ru/vacancy/123x",
@@ -148,6 +167,21 @@ class ImportTests(unittest.TestCase):
             with self.subTest(url=url):
                 self.post(400, url)
         self.connection.assert_not_called()
+
+    def test_regional_subdomains_import_through_single_api_host(self):
+        for url in ("https://hh.ru/vacancy/123456789", "https://novosibirsk.hh.ru/vacancy/123456789",
+                    "https://ufa.hh.ru/vacancy/123456789?hhtmFrom=vacancy_search_list",
+                    "https://kazan.hh.ru/vacancy/123456789/", "https://spb.hh.ru/vacancy/123456789",
+                    "https://ekaterinburg.hh.ru/vacancy/123456789#x"):
+            with self.subTest(url=url):
+                self.connection.reset_mock()
+                self.remote.getresponse.return_value = response_for(VACANCY)
+                self.assertEqual(self.post(200, url), hh.vacancy_fields(VACANCY))
+                # Поддомен региона наружу не уходит: всегда api.hh.ru и только числовой ID.
+                self.connection.assert_called_once_with("api.hh.ru", timeout=8)
+                self.remote.request.assert_called_once_with("GET", "/vacancies/123456789", headers={
+                    "Authorization": "Bearer test", "HH-User-Agent": config.HH_USER_AGENT,
+                    "Accept": "application/json"})
 
     def test_session_and_origin(self):
         self.post(401, Cookie="")

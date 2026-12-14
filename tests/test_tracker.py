@@ -148,6 +148,69 @@ class TrackerApiTests(unittest.TestCase):
         unlinked_ids = {row["id"] for row in database.list_unlinked_analyses(self.database_file)}
         self.assertIn(analysis_ambiguous["id"], unlinked_ids)
 
+    def test_backfill_links_duplicate_titles_by_unique_creation_time(self):
+        title = "Backfill Junior Data Engineer Timestamp Match"
+        job_a = database.add_job(
+            title, "Компания не указана", "planned", self.database_file, user_id=self.user_id
+        )
+        job_b = database.add_job(
+            title, "Компания не указана", "planned", self.database_file, user_id=self.user_id
+        )
+        unrelated_job = database.add_job(
+            title, "Компания не указана", "planned", self.database_file, user_id=self.user_id
+        )
+        vacancy_a = title + "\nТребования: Python, SQL, Docker"
+        vacancy_b = title + "\nТребования: Airflow, PostgreSQL"
+        analysis_a = database.save_analysis(
+            "Resume A", vacancy_a, {"requirements": []}, self.database_file, user_id=self.user_id
+        )
+        analysis_b = database.save_analysis(
+            "Resume B", vacancy_b, {"requirements": []}, self.database_file, user_id=self.user_id
+        )
+
+        # Имитируем старый формат: анализ и карточка записаны отдельно,
+        # но сохранены практически в один момент времени.
+        timestamps = {
+            job_a["id"]: "2026-12-01T10:00:00+00:00",
+            job_b["id"]: "2026-12-01T10:10:00+00:00",
+            unrelated_job["id"]: "2026-12-01T10:05:00+00:00",
+        }
+        connection = sqlite3.connect(self.database_file)
+        try:
+            for job_id, created_at in timestamps.items():
+                connection.execute(
+                    "UPDATE tracker_jobs SET created_at = ? WHERE id = ?", (created_at, job_id)
+                )
+            connection.execute(
+                "UPDATE analyses SET created_at = ? WHERE id = ?",
+                (timestamps[job_a["id"]], analysis_a["id"]),
+            )
+            connection.execute(
+                "UPDATE analyses SET created_at = ? WHERE id = ?",
+                (timestamps[job_b["id"]], analysis_b["id"]),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        backfill_analysis_job_links(self.database_file)
+
+        linked_a = database.get_job_analysis(job_a["id"], self.database_file)
+        linked_b = database.get_job_analysis(job_b["id"], self.database_file)
+        self.assertEqual(linked_a["analysis_id"], analysis_a["id"])
+        self.assertEqual(linked_a["vacancy_text"], vacancy_a)
+        self.assertEqual(linked_b["analysis_id"], analysis_b["id"])
+        self.assertEqual(linked_b["vacancy_text"], vacancy_b)
+
+        listed_jobs = {job["id"]: job for job in database.list_jobs(self.database_file, self.user_id)}
+        self.assertEqual(listed_jobs[job_a["id"]]["vacancy_text"], vacancy_a)
+        self.assertEqual(listed_jobs[job_a["id"]]["resume_text"], "Resume A")
+        self.assertEqual(listed_jobs[job_b["id"]]["vacancy_text"], vacancy_b)
+        self.assertFalse(listed_jobs[unrelated_job["id"]]["has_analysis"])
+        unlinked_ids = {row["id"] for row in database.list_unlinked_analyses(self.database_file)}
+        self.assertNotIn(analysis_a["id"], unlinked_ids)
+        self.assertNotIn(analysis_b["id"], unlinked_ids)
+
     def test_empty_board_has_no_demo_vacancies(self):
         status, payload = self.call_api("/api/tracker/jobs")
         self.assertEqual(status, 200)

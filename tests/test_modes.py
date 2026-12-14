@@ -6,7 +6,6 @@ import tests  # noqa: F401
 from fitly import analysis, api_client, config, database, letter
 from fitly.interview import InterviewSessionManager, _is_concrete_question
 from tests.test_hardening import RESUME, VACANCY, ServerTestCase
-from tests.test_hh import URL, VACANCY as HH_VACANCY, response_for
 
 
 class ModeApiTests(ServerTestCase):
@@ -36,24 +35,6 @@ class ModeApiTests(ServerTestCase):
         self.assertNotIn("score", data)
         self.assertEqual(len(data["quality"]["checks"]), 4)
         self.assert_no_records(user)
-
-    @tests.local_fallback
-    def test_import_then_edit_then_manual_analysis(self):
-        cookie, user = self.register()
-        with patch.object(config, "HH_ACCESS_TOKEN", "test"), patch.object(config, "HH_USER_AGENT", "test"), \
-                patch("fitly.web.api.hh.HTTPSConnection") as hh, patch("fitly.api_client.complete_json") as ai:
-            hh.return_value.getresponse.return_value = response_for(HH_VACANCY)
-            response, imported = self.request("POST", "/api/hh/vacancy", {"url": URL}, cookie=cookie)
-            self.assertEqual(response.status, 200)
-            self.assert_no_records(user)
-            edited = imported["text"] + "\nТребования: Kubernetes"
-            response, result = self.request("POST", "/api/analyze", {"resume": RESUME, "vacancy": edited}, cookie=cookie)
-            self.assertEqual(response.status, 200)
-            self.assertEqual(result["analysis_mode"], "rules")
-            self.assertIn("Kubernetes", [row["requirement"] for row in result["requirements"]])
-            saved = database.get_job_analysis(result["tracker_job"]["id"], self.database_file)
-            self.assertEqual(saved["vacancy_text"], edited)
-            ai.assert_not_called()
 
 
 class ModeTests(unittest.TestCase):

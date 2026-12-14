@@ -1,5 +1,6 @@
 """Трекер вакансий: карточки, связь с анализами, разбор заголовка вакансии."""
 import re
+from datetime import datetime, timezone
 
 from . import database
 
@@ -91,6 +92,20 @@ def tracker_fields_from_vacancy(vacancy):
     return title, company
 
 
+def _created_at_distance_seconds(first, second):
+    """Разница между датами создания в секундах; None для непонятного формата."""
+    try:
+        first_date = datetime.fromisoformat(str(first).replace("Z", "+00:00"))
+        second_date = datetime.fromisoformat(str(second).replace("Z", "+00:00"))
+        if first_date.tzinfo is None:
+            first_date = first_date.replace(tzinfo=timezone.utc)
+        if second_date.tzinfo is None:
+            second_date = second_date.replace(tzinfo=timezone.utc)
+        return abs((first_date - second_date).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def backfill_analysis_job_links(database_file):
     """Связывает однозначно совпадающие старые анализы и карточки вакансий."""
     jobs = [job for job in database.list_jobs(database_file) if not job.get("has_analysis")]
@@ -101,6 +116,16 @@ def backfill_analysis_job_links(database_file):
 
     by_title = {}
     by_title_company = {}
+    prepared_analyses = []
+    for analysis in unlinked:
+        title, company = tracker_fields_from_vacancy(analysis.get("vacancy_text", ""))
+        prepared_analyses.append({
+            "analysis": analysis,
+            "owner": analysis.get("user_id"),
+            "title": normalise(title),
+            "company": normalise(company),
+        })
+
     for job in jobs:
         # Ключи включают владельца: анализ одного пользователя никогда не
         # привязывается к карточке другого.
@@ -111,7 +136,48 @@ def backfill_analysis_job_links(database_file):
         by_title_company.setdefault((owner, title_key, company_key), []).append(job)
 
     assigned_job_ids = set()
+    linked_analysis_ids = set()
+
+    # В ранних версиях анализ и карточка записывались двумя отдельными
+    # операциями. У них одинаковое название, но компания могла быть неизвестна,
+    # поэтому несколько одноимённых карточек делали обычное сопоставление
+    # неоднозначным. При этом записи, созданные одной операцией, разделяют
+    # практически одинаковую дату создания. Используем узкое окно и только
+    # взаимно-однозначные пары, чтобы не привязать анализ к чужой карточке.
+    timestamp_window_seconds = 2
+    analysis_candidates = {}
+    job_candidates = {}
+    for item in prepared_analyses:
+        candidates = []
+        for job in jobs:
+            if item["owner"] != job.get("user_id") or item["title"] != normalise(job["title"]):
+                continue
+            if item["company"] != normalise(DEFAULT_COMPANY) and item["company"] != normalise(job["company"]):
+                continue
+            distance = _created_at_distance_seconds(item["analysis"].get("created_at"), job.get("created_at"))
+            if distance is not None and distance <= timestamp_window_seconds:
+                candidates.append(job)
+        analysis_candidates[item["analysis"]["id"]] = candidates
+        for job in candidates:
+            job_candidates.setdefault(job["id"], []).append(item["analysis"]["id"])
+
+    for item in prepared_analyses:
+        analysis = item["analysis"]
+        candidates = analysis_candidates.get(analysis["id"], [])
+        if len(candidates) != 1:
+            continue
+        job = candidates[0]
+        if len(job_candidates.get(job["id"], [])) != 1:
+            continue
+        if database.link_analysis_to_job(analysis["id"], job["id"], database_file):
+            assigned_job_ids.add(job["id"])
+            linked_analysis_ids.add(analysis["id"])
+
+    # Если временная привязка невозможна, сохраняем прежний осторожный алгоритм:
+    # уникальное название + компания; неоднозначные карточки остаются несвязанными.
     for analysis in unlinked:
+        if analysis["id"] in linked_analysis_ids:
+            continue
         title, company = tracker_fields_from_vacancy(analysis.get("vacancy_text", ""))
         owner = analysis.get("user_id")
         title_key = normalise(title)
@@ -119,10 +185,11 @@ def backfill_analysis_job_links(database_file):
             matches = by_title_company.get((owner, title_key, normalise(company)), [])
         else:
             matches = by_title.get((owner, title_key), [])
-        # Не связываем автоматически одноимённые вакансии разных компаний.
-        # Индексы остаются неизменными, чтобы одна удачная связь не делала
-        # следующий неоднозначный анализ ошибочно «однозначным».
+        # Индексы исходных кандидатов не меняются: одна удачная связь не должна
+        # делать следующий неоднозначный анализ ошибочно «однозначным».
         if len(matches) == 1 and matches[0]["id"] not in assigned_job_ids:
             job = matches[0]
             if database.link_analysis_to_job(analysis["id"], job["id"], database_file):
                 assigned_job_ids.add(job["id"])
+    # Старые карточки без текстов получают их из связанных анализов (один раз).
+    database.backfill_job_texts(database_file)

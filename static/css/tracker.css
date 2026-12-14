@@ -39,3 +39,4 @@
 @media(max-width:560px){.job-documents{gap:5px}.job-document-link{min-height:32px}}
 
 .dialog-grid textarea{display:block;width:100%;max-width:100%;min-height:130px;padding:10px;border:1px solid rgba(12,20,32,.22);border-radius:7px;background:rgba(255,255,255,.72);color:var(--ink);font:inherit;font-size:13px;line-height:1.5;resize:vertical}
+

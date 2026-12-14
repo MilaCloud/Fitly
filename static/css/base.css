@@ -418,6 +418,10 @@ a.card--forest h3{color:var(--lime)}
 .preview .badge,.preview .badge.ok,.preview .badge.part,.preview .badge.no{background:var(--ink);color:#fff;border:1px solid var(--ink);border-style:solid;justify-content:center;min-width:120px;padding:7px 18px}
 .preview .score-head{padding-bottom:var(--s3);margin-bottom:var(--s2)}
 .fields{align-items:start}
+.fields-aligned>.field{display:grid;grid-template-rows:subgrid;grid-row:span 5;row-gap:0;min-width:0}
+.fields-aligned .field textarea{width:100%}
+.vacancy-file-group .vacancy-pdf-hint{margin:6px 0 0;min-height:0}
+@supports not (grid-template-rows:subgrid){.fields-aligned .hint:not(.vacancy-pdf-hint){min-height:3.4em}}
 .hh-import{margin-bottom:var(--s4)}
 .hh-import-row{display:flex;gap:var(--s2)}
 .hh-import-row input{min-width:0;font-size:14px}

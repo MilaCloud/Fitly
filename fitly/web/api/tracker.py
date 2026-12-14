@@ -40,6 +40,7 @@ def create_job(handler):
         handler.context.database_file,
         user_id=handler.user_id,
         vacancy_text=data.get("vacancy_text", ""),
+        resume_text=data.get("resume_text", ""),
     )
     handler.send_json({"job": job}, 201)
 
@@ -53,26 +54,23 @@ def update_job(handler, job_id):
         raise HttpError(400, "Некорректный JSON в запросе.") from exc
 
     try:
-        if "title" in data or "company" in data:
+        editable = {"title", "company", "vacancy_text", "resume_text", "clear_vacancy_text", "clear_resume_text"}
+        if editable & data.keys():
             current = tracker_service.get_job(job_id, database_file, handler.user_id)
             if current is None:
                 raise HttpError(404, JOB_NOT_FOUND)
+            # Поле, которого нет в запросе, не меняется. Пустой текст не стирает сохранённый:
+            # очистка возможна только явным clear_vacancy_text / clear_resume_text = true.
+            clear = tuple(field for field in ("vacancy_text", "resume_text") if data.get("clear_" + field) is True)
             job = database.update_job(
                 job_id,
                 data.get("title", current["title"]),
                 data.get("company", current["company"]),
                 data.get("status", current["status"]),
                 database_file,
-                vacancy_text=data.get("vacancy_text") if "vacancy_text" in data else None,
-            )
-        elif "vacancy_text" in data:
-            current = tracker_service.get_job(job_id, database_file, handler.user_id)
-            if current is None:
-                raise HttpError(404, JOB_NOT_FOUND)
-            job = database.update_job(
-                job_id, current["title"], current["company"],
-                data.get("status", current["status"]), database_file,
                 vacancy_text=data.get("vacancy_text"),
+                resume_text=data.get("resume_text"),
+                clear_texts=clear,
             )
         else:
             job = database.move_job(job_id, data.get("status"), database_file)

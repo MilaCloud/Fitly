@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -110,7 +111,8 @@ def initialize(database_file: Optional[str] = None) -> None:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 user_id TEXT,
-                vacancy_text TEXT NOT NULL DEFAULT ''
+                vacancy_text TEXT NOT NULL DEFAULT '',
+                resume_text TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_tracker_jobs_status_created
                 ON tracker_jobs(status, created_at DESC);
@@ -144,6 +146,10 @@ def initialize(database_file: Optional[str] = None) -> None:
             connection.execute("ALTER TABLE analyses ADD COLUMN tracker_job_id TEXT")
         # В старых базах карточки вакансий создавались без поля исходного текста.
         _ensure_column(connection, "tracker_jobs", "vacancy_text", "TEXT NOT NULL DEFAULT ''")
+        # Текст резюме раньше жил только в таблице анализов, у карточки его не было.
+        _ensure_column(connection, "tracker_jobs", "resume_text", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(connection, "tracker_jobs", "vacancy_text_cleared", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(connection, "tracker_jobs", "resume_text_cleared", "INTEGER NOT NULL DEFAULT 0")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_analyses_tracker_job ON analyses(tracker_job_id, created_at DESC)"
         )
@@ -236,28 +242,124 @@ def import_legacy_tracker(json_file: str, database_file: Optional[str] = None) -
     return imported
 
 
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+TEXT_FIELD_LABELS = {"vacancy_text": "Описание вакансии", "resume_text": "Текст резюме"}
+
+
+def clean_job_text(value: Any, field: str = "vacancy_text") -> str:
+    """Приводит текст вакансии или резюме к виду для хранения без потери содержимого.
+
+    Сохраняются кириллица, абзацы, отступы и маркеры списков. Меняются только переводы строк
+    (CRLF/CR -> LF) и управляющие символы, которые SQLite и JSON не должны получать.
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("%s должно быть строкой." % TEXT_FIELD_LABELS.get(field, "Поле"))
+    text = value.replace("\r\n", "\n").replace("\r", "\n").replace("\ufeff", "")
+    return _CONTROL_CHARS.sub("", text).strip()
+
+
+def _checked_job_text(value: Any, field: str) -> str:
+    text = clean_job_text(value, field)
+    if len(text) > config.MAX_JOB_TEXT_LENGTH:
+        raise ValueError("%s не должно быть длиннее %d символов." % (
+            TEXT_FIELD_LABELS.get(field, "Текст"), config.MAX_JOB_TEXT_LENGTH))
+    return text
+
+
+def _merge_job_text(current: Optional[str], value: Any, field: str, clear: bool) -> str:
+    """Новое значение текстового поля при редактировании карточки.
+
+    None (поле не передано) и пустая строка не стирают сохранённый текст: пустое значение
+    приходит от устаревшей формы или от пустого источника. Очистить поле можно только явно (clear=True).
+    """
+    current = current or ""
+    if value is None:
+        return current
+    text = value if value == current else _checked_job_text(value, field)
+    if not text:
+        return "" if clear else current
+    return text
+
+
+_JOB_SELECT = """SELECT j.id, j.title, j.company, j.status, j.created_at, j.updated_at, j.user_id,
+                      COALESCE(NULLIF(j.vacancy_text, ''),
+                          CASE WHEN j.vacancy_text_cleared = 0 THEN COALESCE((SELECT a.vacancy_text FROM analyses a
+                           WHERE a.tracker_job_id = j.id AND a.vacancy_text <> ''
+                           ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1),
+                           (SELECT d.extracted_text FROM tracker_job_documents d
+                           WHERE d.job_id = j.id AND d.document_type = 'vacancy'
+                           AND d.extracted_text <> '' LIMIT 1)) END, '') AS vacancy_text,
+                      COALESCE(NULLIF(j.resume_text, ''),
+                          CASE WHEN j.resume_text_cleared = 0 THEN COALESCE((SELECT a.resume_text FROM analyses a
+                           WHERE a.tracker_job_id = j.id AND a.resume_text <> ''
+                           ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1),
+                           (SELECT d.extracted_text FROM tracker_job_documents d
+                           WHERE d.job_id = j.id AND d.document_type = 'resume'
+                           AND d.extracted_text <> '' LIMIT 1)) END, '') AS resume_text,
+                      EXISTS(SELECT 1 FROM analyses a WHERE a.tracker_job_id = j.id) AS has_analysis,
+                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'resume') AS has_resume_pdf,
+                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'vacancy') AS has_vacancy_pdf
+               FROM tracker_jobs j"""
+
+
+def _job_from_row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
+    if row is None:
+        return None
+    job = dict(row)
+    job["has_analysis"] = bool(job.get("has_analysis"))
+    for key in ("has_resume_pdf", "has_vacancy_pdf"):
+        job[key] = bool(job.get(key))
+    job["vacancy_text"] = job.get("vacancy_text") or ""
+    job["resume_text"] = job.get("resume_text") or ""
+    return job
+
+
+def backfill_job_texts(database_file: Optional[str] = None) -> int:
+    """Однократно переносит тексты из последнего связанного анализа в пустые поля карточки.
+
+    Карточки, созданные до появления resume_text (и до vacancy_text), показывали пустые поля,
+    хотя исходные тексты лежат в analyses. Пустые поля заполняются, непустые не трогаются.
+    Отметка в app_meta не даёт повторно «оживлять» текст, который пользователь стёр сам.
+    """
+    key = "tracker_job_texts_backfilled"
+    changed = 0
+    with _database(database_file) as connection:
+        if connection.execute("SELECT 1 FROM app_meta WHERE key = ?", (key,)).fetchone():
+            return 0
+        for column in ("resume_text", "vacancy_text"):
+            cursor = connection.execute(
+                """UPDATE tracker_jobs SET %(c)s = (
+                       SELECT a.%(c)s FROM analyses a WHERE a.tracker_job_id = tracker_jobs.id
+                       ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1)
+                   WHERE %(c)s = '' AND EXISTS (
+                       SELECT 1 FROM analyses a WHERE a.tracker_job_id = tracker_jobs.id
+                       AND a.%(c)s <> '')""" % {"c": column}
+            )
+            changed += max(cursor.rowcount, 0)
+        connection.execute(
+            "INSERT INTO app_meta(key, value) VALUES(?, ?)", (key, datetime.now(timezone.utc).isoformat())
+        )
+    return changed
+
+
 def list_jobs(database_file: Optional[str] = None, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     where, params = _owner_clause(user_id, "j.user_id")
     with _database(database_file) as connection:
         rows = connection.execute(
-            """SELECT j.id, j.title, j.company, j.status, j.created_at, j.updated_at, j.user_id, j.vacancy_text,
-                      EXISTS(SELECT 1 FROM analyses a WHERE a.tracker_job_id = j.id) AS has_analysis,
-                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'resume') AS has_resume_pdf,
-                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'vacancy') AS has_vacancy_pdf
-               FROM tracker_jobs j WHERE %s ORDER BY j.created_at DESC, j.rowid DESC""" % where,
-            params,
+            _JOB_SELECT + " WHERE %s ORDER BY j.created_at DESC, j.rowid DESC" % where, params,
         ).fetchall()
-    jobs = [dict(row) for row in rows]
-    for job in jobs:
-        job["has_analysis"] = bool(job.get("has_analysis"))
-    return jobs
+    return [_job_from_row(row) for row in rows]
 
 
 def add_job(title: str, company: str, status: str, database_file: Optional[str] = None,
-            user_id: Optional[str] = None, vacancy_text: str = "") -> Dict[str, Any]:
+            user_id: Optional[str] = None, vacancy_text: str = "", resume_text: str = "") -> Dict[str, Any]:
     title, company = _validate_job_fields(title, company)
     if status not in TRACKER_STATUSES:
         raise ValueError("Выбрана неизвестная категория вакансии.")
+    vacancy_text = _checked_job_text(vacancy_text, "vacancy_text")
+    resume_text = _checked_job_text(resume_text, "resume_text")
 
     now = datetime.now(timezone.utc).isoformat()
     job = {
@@ -268,13 +370,15 @@ def add_job(title: str, company: str, status: str, database_file: Optional[str] 
         "created_at": now,
         "updated_at": now,
         "user_id": user_id,
-        "vacancy_text": str(vacancy_text or ""),
+        "vacancy_text": vacancy_text,
+        "resume_text": resume_text,
     }
     with _database(database_file) as connection:
         connection.execute(
             """INSERT INTO tracker_jobs
-               (id, title, company, status, created_at, updated_at, user_id, vacancy_text)
-               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id, :vacancy_text)""",
+               (id, title, company, status, created_at, updated_at, user_id, vacancy_text, resume_text)
+               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id,
+                       :vacancy_text, :resume_text)""",
             job,
         )
     return job
@@ -312,58 +416,50 @@ def move_job(job_id: str, status: str, database_file: Optional[str] = None) -> O
         )
         if cursor.rowcount == 0:
             return None
-        row = connection.execute(
-            """SELECT j.id, j.title, j.company, j.status, j.created_at, j.updated_at,
-                      EXISTS(SELECT 1 FROM analyses a WHERE a.tracker_job_id = j.id) AS has_analysis,
-                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'resume') AS has_resume_pdf,
-                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'vacancy') AS has_vacancy_pdf
-               FROM tracker_jobs j WHERE j.id = ?""",
-            (job_id,),
-        ).fetchone()
-    if not row:
-        return None
-    result = dict(row)
-    result["has_analysis"] = bool(result.get("has_analysis"))
-    return result
+        # Полная карточка (с текстами): фронтенд подменяет ею запись в списке.
+        row = connection.execute(_JOB_SELECT + " WHERE j.id = ?", (job_id,)).fetchone()
+    return _job_from_row(row)
 
 
 def update_job(job_id: str, title: str, company: str, status: Optional[str] = None,
-               database_file: Optional[str] = None, vacancy_text: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Редактирует должность, компанию и при необходимости этап вакансии."""
+               database_file: Optional[str] = None, vacancy_text: Optional[str] = None,
+               resume_text: Optional[str] = None, clear_texts: Tuple[str, ...] = ()) -> Optional[Dict[str, Any]]:
+    """Редактирует должность, компанию, этап и тексты карточки.
+
+    vacancy_text и resume_text: None или пустая строка оставляют сохранённый текст как есть,
+    непустое значение заменяет его. Чтобы стереть поле, укажите его имя в clear_texts.
+    """
     title, company = _validate_job_fields(title, company)
     if status is not None and status not in TRACKER_STATUSES:
         raise ValueError("Выбрана неизвестная категория вакансии.")
+    unknown = set(clear_texts) - set(TEXT_FIELD_LABELS)
+    if unknown:
+        raise ValueError("Неизвестное поле для очистки.")
 
     updated_at = datetime.now(timezone.utc).isoformat()
     with _database(database_file) as connection:
-        if status is None:
-            cursor = connection.execute(
-                """UPDATE tracker_jobs SET title = ?, company = ?,
-                   vacancy_text = COALESCE(?, vacancy_text), updated_at = ? WHERE id = ?""",
-                (title[:160], company[:160], vacancy_text, updated_at, job_id),
-            )
-        else:
-            cursor = connection.execute(
-                """UPDATE tracker_jobs SET title = ?, company = ?, status = ?,
-                   vacancy_text = COALESCE(?, vacancy_text), updated_at = ? WHERE id = ?""",
-                (title[:160], company[:160], status, vacancy_text, updated_at, job_id),
-            )
-        if cursor.rowcount == 0:
-            return None
-        row = connection.execute(
-            """SELECT j.id, j.title, j.company, j.status, j.created_at, j.updated_at,
-                      j.vacancy_text,
-                      EXISTS(SELECT 1 FROM analyses a WHERE a.tracker_job_id = j.id) AS has_analysis,
-                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'resume') AS has_resume_pdf,
-                      EXISTS(SELECT 1 FROM tracker_job_documents d WHERE d.job_id = j.id AND d.document_type = 'vacancy') AS has_vacancy_pdf
-               FROM tracker_jobs j WHERE j.id = ?""",
-            (job_id,),
+        current = connection.execute(
+            "SELECT vacancy_text, resume_text FROM tracker_jobs WHERE id = ?", (job_id,)
         ).fetchone()
-    if not row:
-        return None
-    result = dict(row)
-    result["has_analysis"] = bool(result.get("has_analysis"))
-    return result
+        if current is None:
+            return None
+        new_vacancy = _merge_job_text(current["vacancy_text"], vacancy_text, "vacancy_text",
+                                      "vacancy_text" in clear_texts)
+        new_resume = _merge_job_text(current["resume_text"], resume_text, "resume_text",
+                                     "resume_text" in clear_texts)
+        connection.execute(
+            """UPDATE tracker_jobs SET title = ?, company = ?, status = COALESCE(?, status),
+               vacancy_text = ?, resume_text = ?,
+               vacancy_text_cleared = CASE WHEN ? THEN 1 WHEN ? THEN 0 ELSE vacancy_text_cleared END,
+               resume_text_cleared = CASE WHEN ? THEN 1 WHEN ? THEN 0 ELSE resume_text_cleared END,
+               updated_at = ? WHERE id = ?""",
+            (title[:160], company[:160], status, new_vacancy, new_resume,
+             "vacancy_text" in clear_texts, bool(vacancy_text and str(vacancy_text).strip()),
+             "resume_text" in clear_texts, bool(resume_text and str(resume_text).strip()),
+             updated_at, job_id),
+        )
+        row = connection.execute(_JOB_SELECT + " WHERE j.id = ?", (job_id,)).fetchone()
+    return _job_from_row(row)
 
 
 def _prepare_document(document_type: str, file_name: str, file_data: bytes) -> str:
@@ -467,7 +563,8 @@ def get_job_analysis(job_id: str, database_file: Optional[str] = None) -> Option
     with _database(database_file) as connection:
         row = connection.execute(
             """SELECT j.id AS job_id, j.title, j.company, a.id AS analysis_id,
-                      a.created_at AS analyzed_at, a.resume_text,
+                      a.created_at AS analyzed_at,
+                      COALESCE(NULLIF(a.resume_text, ''), j.resume_text) AS resume_text,
                       COALESCE(NULLIF(a.vacancy_text, ''), j.vacancy_text) AS vacancy_text,
                       a.result_json
                FROM tracker_jobs j
@@ -486,7 +583,7 @@ def get_job_analysis(job_id: str, database_file: Optional[str] = None) -> Option
             "job": {"id": row["job_id"], "title": row["title"], "company": row["company"]},
             "analysis_id": None,
             "analyzed_at": None,
-            "resume_text": "",
+            "resume_text": row["resume_text"] or "",
             "vacancy_text": row["vacancy_text"] or "",
             "vacancy": row["vacancy_text"] or "",
             "requirements": [],
@@ -559,13 +656,15 @@ def save_analysis_with_job(resume: str, vacancy: str, result: Dict[str, Any],
         "updated_at": created_at,
         "user_id": user_id,
         "vacancy_text": str(vacancy),
+        "resume_text": str(resume),
     }
 
     with _database(database_file) as connection:
         connection.execute(
             """INSERT INTO tracker_jobs
-               (id, title, company, status, created_at, updated_at, user_id, vacancy_text)
-               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id, :vacancy_text)""",
+               (id, title, company, status, created_at, updated_at, user_id, vacancy_text, resume_text)
+               VALUES (:id, :title, :company, :status, :created_at, :updated_at, :user_id,
+                       :vacancy_text, :resume_text)""",
             job,
         )
         connection.execute(
