@@ -6,8 +6,8 @@
 использовать отдельно и покрывать тестами. В одной сессии задаётся ровно
 четыре разных вопроса. После ответа на четвёртый вопрос сессия завершается.
 
-По умолчанию требуется ИИ. Если разрешён резерв, сессия может начаться
-с локальными вопросами. Начатая ИИ-сессия не меняет режим при сбое.
+Вопросы и оценка ответов всегда формируются ИИ. Локального режима
+и подстановки заранее подготовленных вопросов в тренажёре нет.
 Это учебная обратная связь, а не автоматическое решение о найме.
 """
 
@@ -20,11 +20,12 @@ import time
 import uuid
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import api_client, config, interview_rules
+from . import api_client
 
 logger = logging.getLogger(__name__)
 
 QUESTIONS_PER_SESSION = 4
+QUESTION_GENERATION_ATTEMPTS = 3
 SESSION_TTL_SECONDS = 60 * 60
 MAX_SESSIONS = 256
 MAX_SESSIONS_PER_USER = 5
@@ -34,64 +35,66 @@ MAX_SESSIONS_PER_USER = 5
 QUESTION_KINDS = ("theory", "comparison", "scenario", "task")
 
 _GENERIC_SOFT_SKILL_RE = re.compile(
-    r"расскажите\s+о\s+(?:вашем|своем|личном)\s+опыт|"
+    r"расскажите\s+(?:о\s+)?(?:вашем|своем|своём|личном)\s+опыт|"
     r"как\s+именно\s+вы\s+были\s+вовлеч|"
     r"за\s+что\s+вы\s+отвечали\s+лично|"
     r"ваш\s+типичн\w*\s+процесс|"
     r"как\s+вы\s+подходите\s+к|"
+    r"как\s+бы\s+вы\s+подошли\s+к\s+(?:этой\s+)?задач|"
     r"опишите\s+(?:ваш|свой)\s+подход|"
+    r"какие\s+задачи\s+вы\s+решали|"
+    r"с\s+чего\s+вы\s+начнете|с\s+чего\s+начать\s+работу|"
     r"какой\s+результат\s+вы\s+получили|"
     r"как\s+вы\s+подтвердите\s+свой\s+уровень|"
-    r"приведите\s+пример,?\s+когда\s+вы\s+применяли|"
-    r"что\s+сделали\s+лично\s+вы",
-    re.I,
-)
-_MULTI_TASK_QUESTION_RE = re.compile(
-    r"\b(?:и как|а как|и почему|а почему|и что|а что|а также|приведите пример|"
-    r"покажите примеры|приведите примеры|опишите подробно|подробно расскажите|"
-    r"по каким признакам|какие проверки|какие шаги|в каком случае.*и в каком)\b",
+    r"что\s+сделали\s+лично\s+вы|"
+    r"какие\s+у\s+вас\s+(?:сильные|слабые)\s+стороны|"
+    r"почему\s+вы\s+хотите\s+работать|"
+    r"что\s+вас\s+мотивирует",
     re.I,
 )
 
-_TECHNICAL_QUESTION_CUE_RE = re.compile(
-    r"в\s+ч[её]м\s+разниц|чем\s+(?:.{1,55}?\s+)?отлича|как\s+.{1,55}?\s+отличается от|что\s+такое|что\s+(?:означает|значит|зада[её]т|определяет|контролирует)|как\s+работает|"
-    r"что\s+(?:произойд[её]т|будет|верн[её]т|попад[её]т|получится|выведет)|"
-    r"какое\s+(?:явление|значение|условие|свойство|поведение)|"
-    r"для\s+чего|зачем|когда|сколько|какова\s+роль|какой\s+основной|каким\s+образом|"
-    r"почему|при\s+каких\s+услов|в\s+каком\s+случа|"
-    r"как\s+(?:написать|составить|настроить|проверить|диагностировать|исправить|оптимизировать|контролировать)|"
-    r"\bкак\b|"
-    r"какой\s+(?:оператор|индекс|запрос|команд|параметр|механизм|результат|план|значени)|"
-    r"какие\s+(?:ограничения|условия|проблемы|данные|команды|параметры)|"
-    r"объясните|объясни|сравните|сравни|напишите|составьте|решите|разберите|"
-    r"если\s+.{0,80}(?:то|что)|что\s+изменится",
+# Составным считается только вопрос с явным вторым самостоятельным действием.
+# Сам по себе союз «и» допустим в названиях технологий и при сравнении.
+_SECOND_ACTION_RE = re.compile(
+    r"\bи\s+(?:как|почему|зачем|что|какие|какой|какое|чем|где|когда|сколько|"
+    r"каким\s+образом|объясните|объясни|назовите|напишите|сравните|"
+    r"покажите|приведите|выберите|укажите|рассчитайте|вычислите|"
+    r"настройте|настроить|создайте|создать|реализуйте|реализовать|"
+    r"проверьте|проверить|исправьте|исправить)\b|"
+    r"\bа\s+(?:как|почему|зачем|что|какие|какой|какое|чем|где|когда|сколько|"
+    r"каким\s+образом|объясните|объясни|назовите|напишите|сравните|"
+    r"покажите|приведите|выберите|укажите|рассчитайте|вычислите|"
+    r"настройте|настроить|создайте|создать|проверьте|проверить)\b|"
+    r"\bа\s+также\s+(?:объясните|объясни|назовите|напишите|сравните|"
+    r"покажите|приведите|выберите|укажите|рассчитайте|вычислите|"
+    r"настройте|настроить|создайте|создать|проверьте|проверить)\b",
     re.I,
 )
+
+
+def _question_validation_error(question: str) -> Optional[str]:
+    """Возвращает конкретную причину отказа или None для корректного вопроса."""
+    clean = re.sub(r"\s+", " ", str(question or "")).strip()
+    if not clean:
+        return "пустой вопрос"
+    if len(clean) < 10 or len(clean) > 240:
+        return "длина вопроса должна быть от 10 до 240 символов"
+    if clean.count("?") != 1:
+        return "в вопросе должен быть ровно один знак вопроса"
+    if not clean.endswith("?"):
+        return "вопрос должен заканчиваться знаком вопроса"
+    if len(clean.split()) > 36:
+        return "вопрос слишком длинный: больше 36 слов"
+    if _GENERIC_SOFT_SKILL_RE.search(clean):
+        return "вопрос о личном опыте или soft skills, а не о профессиональных знаниях"
+    if _SECOND_ACTION_RE.search(clean):
+        return "в вопросе обнаружено второе самостоятельное задание; оставь только одно действие"
+    return None
 
 
 def _is_concrete_question(question: str) -> bool:
-    """Принимает один короткий технический вопрос с одной проверяемой мыслью."""
-    clean = re.sub(r"\s+", " ", str(question or "")).strip()
-    return bool(
-        10 <= len(clean) <= 180
-        and clean.count("?") == 1
-        and len(clean.split()) <= 24
-        and not _GENERIC_SOFT_SKILL_RE.search(clean)
-        and not _MULTI_TASK_QUESTION_RE.search(clean)
-        and _TECHNICAL_QUESTION_CUE_RE.search(clean)
-    )
-
-
-def _single_focus(text: str) -> str:
-    """Оставляем только самостоятельный первый вопрос, не ослабляя его проверку."""
-    if len(text) > 180 or len(text.split()) > 24 or not text.endswith("?"):
-        return text
-    if text.count("?") != 1 or _GENERIC_SOFT_SKILL_RE.search(text):
-        return text
-    parts = re.split(r"\s+и (?:что|в каком случае)\b", text, maxsplit=1, flags=re.I)
-    if len(parts) == 2:
-        return parts[0].rstrip(", ") + "?"
-    return text
+    """Проверяет форму вопроса, не отбрасывая технические формулировки из-за словаря."""
+    return _question_validation_error(question) is None
 
 
 def _normalise(value: Any) -> str:
@@ -129,88 +132,139 @@ def _clean_requirements(requirements: Iterable[Any]) -> List[Dict[str, Any]]:
 
 
 def _make_questions_with_ai(requirements: List[Dict[str, Any]], session_number: int):
-    """Запрашивает четыре коротких профильных вопроса; ошибки не заменяются fallback."""
-    instructions = """Ты — технический интервьюер и практикующий эксперт в профессиональной области вакансии, а не HR.
-Создай ровно четыре разных вопроса для проверки ПРОФЕССИОНАЛЬНЫХ ЗНАНИЙ и умения решать рабочие задачи на основе требований вакансии.
-Верни только JSON-объект с ключом questions — массивом из 4 объектов: requirement_index (целый индекс требования из входного массива), question (один конкретный вопрос на русском языке), kind (одно из theory, comparison, scenario, task).
-Каждый вопрос должен быть коротким и простым: одна проверяемая мысль, ровно один знак «?». Ответ на него должно быть реально дать за 1–5 предложений.
+    """Генерирует и проверяет вопросы ИИ; локальные заготовки не используются."""
+    instructions = """Ты — технический интервьюер и эксперт в профессиональной области вакансии. Ты НЕ HR.
 
-Обязательная структура четырёх вопросов:
-1) theory — проверка конкретного понятия, правила, механизма или поведения технологии/процесса;
-2) comparison — сравнение двух операторов, методов, инструментов, режимов или подходов с проверкой различий и результата;
-3) scenario — один практический кейс с заданными исходными условиями; выбери только один фокус: предсказать поведение ИЛИ назвать причину ИЛИ выбрать одно исправление;
-4) task — небольшая рабочая задача с одним действием: написать запрос, команду или формулу ЛИБО предсказать результат.
+Твоя задача — самостоятельно придумать ровно четыре разных НОВЫХ вопроса по переданным требованиям вакансии. Сгенерируй ровно четыре разных вопроса. Не используй готовые списки, шаблонные вопросы или вопросы о биографии кандидата. НЕ задавай вопросы про личный опыт и soft skills. Каждый вопрос должен проверять конкретное профессиональное знание или практический навык, а не личный опыт.
 
-КРИТИЧЕСКИ ВАЖНО:
-- Каждый вопрос должен проверять конкретное знание, техническое решение, правило, механизм или профессиональную операцию. Из вопроса должно быть понятно, что именно кандидат должен объяснить, сравнить, вычислить, написать или предсказать.
-- НЕ задавай вопросы про личный опыт и soft skills. Запрещены формулировки вроде «Расскажите о вашем опыте», «Как вы подходите к…», «Опишите ваш типичный процесс», «Как именно вы были вовлечены», «За что отвечали лично», «Какой результат вы получили».
-- Не подменяй технический вопрос общей формулировкой «Какие задачи решали?», «С чего начнёте?», «Как бы вы подошли к задаче?» или «Какие сложности могут возникнуть?» без конкретной технологии, условия и ожидаемого технического ответа.
-- Если требование широкое (например, SQL, PostgreSQL, Apache Airflow, Python или Docker), самостоятельно сузь его до конкретной темы из этой области. Примеры уровня детализации: WHERE vs HAVING; типы JOIN и результат LEFT JOIN без совпадений; поведение DAG с прошлым start_date и catchup; retries, backfill, идемпотентность и XCom; индексы и EXPLAIN ANALYZE.
-- Используй реалистичные рабочие задачи и точные термины. Не выдумывай специфичные возможности неизвестных инструментов и не добавляй требования, которых нет в вакансии.
-- Вопросы должны отличаться по смыслу, а не только формулировкой. Не проси кандидата рассказывать о себе.
-- Не объединяй несколько задач союзом «и»: запрещены вторые части «и как», «а также», «почему и что». Не проси примеры, подробные описания, списки проверок или пошаговые планы.
-- Не перегружай вопрос деталями и условиями. Одна короткая формулировка должна проверять одно знание.
-Сессия номер {session_number}: меняй конкретные темы между тренировками, сохраняя связь с требованиями вакансии.""".format(session_number=session_number)
-    payload = {
+Верни только JSON-объект с ключом questions — массив ровно из 4 объектов:
+- requirement_index: целый индекс требования из входного массива;
+- question: один вопрос на русском языке, заканчивающийся одним знаком вопроса;
+- kind: строго одно из значений theory, comparison, scenario, task.
+
+Сформируй ровно по одному вопросу каждого типа:
+1. theory — проверить конкретное понятие, правило, механизм или поведение технологии;
+2. comparison — сравнить два конкретных инструмента, оператора, метода или режима по одному основному различию;
+3. scenario — описать короткую техническую ситуацию и спросить только об одном: ожидаемом поведении, вероятной причине ИЛИ одном способе исправления;
+4. task — дать небольшую рабочую задачу с одним действием: выбрать/составить запрос, команду, формулу, вычислить или предсказать результат.
+
+ТРЕБОВАНИЯ К КАЧЕСТВУ:
+- Привязывай каждый вопрос к конкретному требованию вакансии. По возможности называй в вопросе саму технологию, инструмент или термин.
+- Если требование широкое (например, Python, SQL, PostgreSQL, Docker, Apache Airflow), выбери конкретную тему внутри него. Не спрашивай определение всей широкой области.
+- Формулируй естественно. Не пытайся механически вставить в каждый вопрос слова «объясните», «сравните» или «приведите пример».
+- Каждый вопрос должен содержать только одно самостоятельное задание. Не соединяй два вопроса конструкциями вроде «что произойдёт и как это исправить?» или «как настроить и как проверить?».
+- Союзы внутри названий технологий и обычных сравнительных формулировок допустимы; не добавляй второе действие.
+- Вопрос может начинаться с «Что», «Как», «Почему», «В каком случае», «Чем отличается», «Какой запрос» и другими естественными формами.
+- Вопрос должен быть конкретным и таким, чтобы кандидат мог ответить за 1–5 предложений.
+- Запрещены вопросы о личном опыте, soft skills, мотивации, сильных и слабых сторонах, стиле работы или личном вкладе.
+- Не задавай общие формулировки «Какие задачи вы решали?», «С чего начнёте?», «Как бы вы подошли к задаче?» без конкретной технологии и технического результата.
+- Не выдумывай требования или возможности инструментов, которых нет во входных данных.
+- Все четыре вопроса должны отличаться по смыслу и иметь разные значения kind.
+
+Примеры формы (не копируй дословно, придумай вопросы под входные требования):
+- theory: «Что возвращает оператор COALESCE в PostgreSQL, если первый аргумент равен NULL?»
+- comparison: «Чем INNER JOIN отличается от LEFT JOIN, если во второй таблице нет совпадения?»
+- scenario: «Что произойдёт с запуском DAG Airflow при catchup=True и start_date в прошлом?»
+- task: «Какой SQL-запрос выберет из таблицы orders заказы дороже 1000 рублей?»
+
+Если переданы correction_instructions и previous_generation, исправь ошибки предыдущего результата и верни полностью новый корректный массив из четырёх вопросов. Не повторяй вопросы, отмеченные в замечаниях.
+
+Номер тренировки: {session_number}. Меняй конкретные подтемы между тренировками, сохраняя связь с требованиями вакансии.""".format(session_number=session_number)
+    base_payload = {
         "requirements": [
             {"text": item["text"], "status": item.get("status", ""), "weight": item.get("weight", 1)}
             for item in requirements
         ],
         "session_number": session_number,
     }
-    try:
-        response = api_client.complete_json(instructions, payload, max_output_tokens=2200)
-        raw_questions = response.get("questions")
-        if not isinstance(raw_questions, list) or len(raw_questions) != QUESTIONS_PER_SESSION:
-            raise api_client.APIClientError("Модель не вернула четыре вопроса.")
-        result = []
-        seen = set()
-        for item in raw_questions:
-            if not isinstance(item, dict):
-                raise api_client.APIClientError("Некорректный формат вопроса.")
-            try:
-                requirement_index = int(item.get("requirement_index"))
-            except (TypeError, ValueError):
-                raise api_client.APIClientError("Модель вернула неизвестное требование.")
-            if requirement_index < 0 or requirement_index >= len(requirements):
-                raise api_client.APIClientError("Вопрос ссылается на неизвестное требование.")
-            question_text = re.sub(r"\s+", " ", str(item.get("question") or "")).strip()
-            question_text = _single_focus(question_text)
-            key = _normalise(question_text)
-            if key in seen:
-                raise api_client.APIClientError("Модель вернула повторяющийся вопрос.")
 
-            if not _is_concrete_question(question_text):
-                logger.error(
-                    "Отклонён вопрос: %r | generic=%s | multi=%s | technical=%s "
-                    "| длина=%s | слов=%s | знаков вопроса=%s",
-                    question_text,
-                    bool(_GENERIC_SOFT_SKILL_RE.search(question_text)),
-                    bool(_MULTI_TASK_QUESTION_RE.search(question_text)),
-                    bool(_TECHNICAL_QUESTION_CUE_RE.search(question_text)),
-                    len(question_text),
-                    len(question_text.split()),
-                    question_text.count("?"),
-                )
-                raise api_client.APIClientError(
-                    "Модель вернула общий или поведенческий вопрос вместо технического."
-                )
-            seen.add(key)
-            kind = str(item.get("kind") or "theory").strip().lower()
-            if kind not in QUESTION_KINDS:
-                raise api_client.APIClientError("Модель вернула неподдерживаемый тип вопроса.")
-            result.append({
-                "text": question_text[:700],
-                "requirement": requirements[requirement_index]["text"],
-                "kind": kind,
-            })
-        if {item["kind"] for item in result} != set(QUESTION_KINDS):
-            raise api_client.APIClientError("Не представлены все четыре типа проверки знаний.")
-        return result, True, ""
-    except api_client.APIClientError:
-        raise
-    except Exception as exc:
-        raise api_client.APIClientError("Не удалось сформировать вопросы собеседования.") from exc
+    last_error = None
+    correction = ""
+    previous_generation = None
+    for attempt in range(1, QUESTION_GENERATION_ATTEMPTS + 1):
+        payload = dict(base_payload)
+        if correction:
+            payload["correction_instructions"] = correction
+            payload["previous_generation"] = previous_generation
+
+        try:
+            response = api_client.complete_json(instructions, payload, max_output_tokens=2600)
+        except api_client.APIClientError:
+            # Ошибка провайдера, сети или ключа — не ошибка качества генерации.
+            # Не отправляем повторные платные запросы и не включаем локальный режим.
+            raise
+        except Exception as exc:
+            raise api_client.APIClientError("Не удалось связаться с ИИ для генерации вопросов.") from exc
+
+        try:
+            raw_questions = response.get("questions") if isinstance(response, dict) else None
+            if not isinstance(raw_questions, list) or len(raw_questions) != QUESTIONS_PER_SESSION:
+                raise api_client.APIClientError("Модель не вернула ровно четыре вопроса.")
+
+            result = []
+            seen_questions = set()
+            seen_kinds = set()
+            for item in raw_questions:
+                if not isinstance(item, dict):
+                    raise api_client.APIClientError("Некорректный формат вопроса.")
+                try:
+                    requirement_index = int(item.get("requirement_index"))
+                except (TypeError, ValueError):
+                    raise api_client.APIClientError("Модель вернула неизвестное требование.")
+                if requirement_index < 0 or requirement_index >= len(requirements):
+                    raise api_client.APIClientError("Вопрос ссылается на неизвестное требование.")
+
+                question_text = re.sub(r"\s+", " ", str(item.get("question") or "")).strip()
+                key = _normalise(question_text)
+                if key in seen_questions:
+                    raise api_client.APIClientError("Модель повторила один и тот же вопрос.")
+                validation_error = _question_validation_error(question_text)
+                if validation_error:
+                    raise api_client.APIClientError(
+                        "Вопрос %r отклонён: %s." % (question_text[:240], validation_error)
+                    )
+
+                kind = str(item.get("kind") or "").strip().lower()
+                if kind not in QUESTION_KINDS:
+                    raise api_client.APIClientError("Модель вернула неподдерживаемый тип вопроса.")
+                if kind in seen_kinds:
+                    raise api_client.APIClientError("Модель повторила тип вопроса.")
+
+                seen_questions.add(key)
+                seen_kinds.add(kind)
+                result.append({
+                    "text": question_text,
+                    "requirement": requirements[requirement_index]["text"],
+                    "kind": kind,
+                })
+
+            if seen_kinds != set(QUESTION_KINDS):
+                raise api_client.APIClientError("Не представлены все четыре типа проверки знаний.")
+            logger.info("ИИ сформировал четыре уникальных вопроса (попытка %s).", attempt)
+            return result, True, ""
+        except api_client.APIClientError as exc:
+            last_error = exc
+            previous_generation = response
+            logger.warning(
+                "ИИ сгенерировал некорректные вопросы (попытка %s/%s): %s",
+                attempt,
+                QUESTION_GENERATION_ATTEMPTS,
+                exc,
+            )
+            correction = (
+                "Проверка отклонила предыдущий результат по конкретной причине: %s. "
+                "Исправь именно эту проблему. Верни четыре НОВЫХ уникальных вопроса, "
+                "по одному kind: theory, comparison, scenario, task. Каждый вопрос должен "
+                "проверять конкретную технологию или профессиональный навык из требований, "
+                "содержать ровно один знак вопроса и одно самостоятельное задание. "
+                "Не повторяй отклонённую формулировку. Не добавляй второе действие через "
+                "«и как», «и почему» или «а также»."
+            ) % exc
+
+    raise api_client.APIClientError(
+        "ИИ не смог сформировать четыре корректных вопроса после %s попыток. "
+        "Попробуйте запустить интервью ещё раз." % QUESTION_GENERATION_ATTEMPTS
+    ) from last_error
 
 
 def _evaluate_answer_with_ai(answer: str, question: Dict[str, str]):
@@ -290,7 +344,11 @@ class InterviewSessionManager:
         if self.storage is not None:
             cutoff = time.time() - self.ttl_seconds
             for session_id, payload in self.storage.load_interview_sessions(cutoff):
-                self._sessions[session_id] = payload
+                # Старые локальные сессии нельзя продолжать после отключения fallback.
+                if payload.get("ai_questions") is True:
+                    self._sessions[session_id] = payload
+                else:
+                    logger.info("Пропущена старая локальная сессия интервью %s.", session_id)
             self._cleanup()
 
     def claim_orphan_sessions(self, user_id: str) -> None:
@@ -344,16 +402,9 @@ class InterviewSessionManager:
             self._session_counter += 1
             session_number = self._session_counter - 1
 
-        try:
-            api_client.require_configured()
-            questions, ai_questions, api_warning = _make_questions_with_ai(cleaned, session_number)
-        except api_client.APIClientError:
-            if not config.ALLOW_LOCAL_FALLBACK:
-                raise
-            logger.warning("Не удалось получить корректные вопросы ИИ, используется локальная тренировка.")
-            questions = interview_rules.make_questions(cleaned, QUESTION_KINDS)
-            ai_questions = False
-            api_warning = "Используются резервные вопросы. Оценивается структура ответа, а не точность фактов."
+        # Тренажёр работает только через ИИ: нет локального режима и подстановок.
+        api_client.require_configured()
+        questions, _ai_questions, _api_warning = _make_questions_with_ai(cleaned, session_number)
 
         with self._lock:
             self._trim_user_sessions(user_id)
@@ -366,9 +417,9 @@ class InterviewSessionManager:
                 "answers": [],
                 "current_index": 0,
                 "finished": False,
-                "ai_questions": ai_questions,
+                "ai_questions": True,
                 "ai_evaluations": 0,
-                "api_warnings": [api_warning] if api_warning else [],
+                "api_warnings": [],
                 "user_id": user_id,
             }
             self._persist_session(session_id, self._sessions[session_id])
@@ -378,9 +429,9 @@ class InterviewSessionManager:
                 "question_number": 1,
                 "total_questions": QUESTIONS_PER_SESSION,
                 "requirement": questions[0]["requirement"],
-                "ai_enabled": ai_questions,
-                "question_source": "ai" if ai_questions else "rules",
-                "notice": "Вопросы сформированы ИИ." if ai_questions else api_warning,
+                "ai_enabled": True,
+                "question_source": "ai",
+                "notice": "Все вопросы сформированы ИИ на основе требований вакансии.",
             }
 
     def submit_answer(self, session_id: str, answer: str = "", skip: bool = False,
@@ -394,24 +445,27 @@ class InterviewSessionManager:
             # Чужая сессия выглядит так же, как несуществующая: id не раскрывается.
             if session is None or (user_id is not None and session.get("user_id") != user_id):
                 raise ValueError("Сессия не найдена или истекла. Начните тренировку заново.")
+            if session.get("ai_questions") is not True:
+                self._sessions.pop(session_id, None)
+                raise api_client.APIClientError(
+                    "Эта тренировка была создана в старом локальном режиме. Начните новое интервью."
+                )
             if session["finished"]:
                 raise ValueError("Эта тренировка уже завершена. Начните новую сессию.")
 
             index = session["current_index"]
             question = session["questions"][index]
             text = "" if skip else str(answer or "").strip()
-            if session["ai_questions"]:
-                api_client.require_configured()
-                evaluation, _warning = _evaluate_answer_with_ai("Вопрос пропущен." if skip else text, question)
-                if skip:
-                    evaluation = evaluate_answer(text, question["requirement"], skipped=True)
-                    evaluation["evaluation_mode"] = "ai"
-                session["ai_evaluations"] += 1
-            else:
-                if not config.ALLOW_LOCAL_FALLBACK:
-                    raise api_client.APIClientError("Локальная тренировка отключена.")
-                evaluation = (evaluate_answer(text, question["requirement"], skipped=True)
-                              if skip else interview_rules.evaluate_structure(text, question))
+
+            # Любая оценка ответа остаётся на стороне ИИ. При его сбое ответ
+            # не записывается, индекс вопроса не меняется, локальной оценки нет.
+            api_client.require_configured()
+            evaluation, _warning = _evaluate_answer_with_ai("Вопрос пропущен." if skip else text, question)
+            if skip:
+                evaluation = evaluate_answer(text, question["requirement"], skipped=True)
+                evaluation["evaluation_mode"] = "ai"
+            session["ai_evaluations"] += 1
+
             session["answers"].append({
                 "question_number": index + 1,
                 "question": question["text"],
@@ -424,13 +478,7 @@ class InterviewSessionManager:
             if session["current_index"] == QUESTIONS_PER_SESSION:
                 session["finished"] = True
                 result = self._build_result(session["answers"])
-                result["evaluation_mode"] = "ai" if session["ai_questions"] else "rules"
-                if not session["ai_questions"]:
-                    result["notice"] = "Локальная тренировка: фактическая точность не проверялась."
-                    result["score_method"] = (
-                        "Среднее за четыре ответа. По 25 баллов за связь с темой, развёрнутость, "
-                        "объяснение и пример по текстовым признакам. Пропуск — 0 баллов."
-                    )
+                result["evaluation_mode"] = "ai"
                 session["result"] = result
                 self._persist_session(session_id, session)
                 return {
@@ -463,6 +511,9 @@ class InterviewSessionManager:
             # Чужая сессия выглядит так же, как несуществующая: id не раскрывается.
             if session is None or (user_id is not None and session.get("user_id") != user_id):
                 raise ValueError("Сессия не найдена или истекла. Начните тренировку заново.")
+            if session.get("ai_questions") is not True:
+                self._sessions.pop(session_id, None)
+                raise ValueError("Старая локальная тренировка больше не поддерживается. Начните новое интервью.")
             if session.get("finished"):
                 return {
                     "session_id": session_id,
