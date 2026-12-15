@@ -195,6 +195,7 @@ class RateLimitTests(ServerTestCase):
         self.assertEqual(limiter.hit("unknown", "k"), 0)
 
     @tests.local_fallback
+    @tests.interview_available
     def test_endpoints_return_429_with_retry_after(self):
         cookie, _ = self.register()
         original = self.context.rate_limiter
@@ -329,8 +330,8 @@ class ConcurrencyTests(ServerTestCase):
         self.assertTrue(data.startswith(b"HTTP/1.1 503"), data)
 
 
-@tests.local_fallback
 class InterviewCapTests(unittest.TestCase):
+    @tests.interview_available
     def test_per_user_cap_does_not_evict_others(self):
         manager = InterviewSessionManager(max_sessions_per_user=2)
         other = manager.start_session(["Python"], user_id="other")["session_id"]
@@ -340,6 +341,7 @@ class InterviewCapTests(unittest.TestCase):
         self.assertEqual(set(own), set(ids[-2:]))
         self.assertIn(other, manager._sessions)
 
+    @tests.interview_available
     def test_forget_user(self):
         manager = InterviewSessionManager()
         manager.start_session(["Python"], user_id="a")

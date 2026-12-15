@@ -300,7 +300,7 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(self.alice.json("/api/tracker/jobs/%s/requirements" % job_id)[0], 200)
         self.assertEqual(self.bob.json("/api/tracker/jobs/%s/requirements" % job_id)[0], 404)
 
-    @tests.local_fallback
+    @tests.interview_available
     def test_interview_session_belongs_to_its_owner(self):
         status, started = self.alice.json("/api/interview/start", "POST", {"requirements": REQUIREMENTS})
         self.assertEqual(status, 200, started)

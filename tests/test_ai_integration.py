@@ -90,9 +90,9 @@ class InterviewAITests(unittest.TestCase):
             {
                 "questions": [
                     {"requirement_index": 0, "question": "Что произойдёт, если изменить список, переданный как аргумент функции по умолчанию в Python?", "kind": "theory"},
-                    {"requirement_index": 1, "question": "Чем отличаются INNER JOIN и LEFT JOIN в SQL и что попадёт в результат, если совпадения справа нет?", "kind": "comparison"},
-                    {"requirement_index": 2, "question": "Контейнер Docker запускается и сразу завершается. Какие команды покажут его exit code и логи, и что проверишь дальше?", "kind": "scenario"},
-                    {"requirement_index": 0, "question": "Как генератор Python с yield отличается от списка и в каком случае он позволяет сократить расход памяти?", "kind": "task"},
+                    {"requirement_index": 1, "question": "В чём ключевое отличие INNER JOIN от LEFT JOIN в SQL?", "kind": "comparison"},
+                    {"requirement_index": 2, "question": "Как получить exit code завершившегося контейнера Docker?", "kind": "scenario"},
+                    {"requirement_index": 0, "question": "Как создать генератор в Python с помощью yield?", "kind": "task"},
                 ]
             },
             {
@@ -119,7 +119,7 @@ class InterviewAITests(unittest.TestCase):
         self.assertEqual(complete_json.call_count, 2)
         prompt = complete_json.call_args_list[0].args[0]
         self.assertIn("НЕ задавай вопросы про личный опыт и soft skills", prompt)
-        self.assertIn("WHERE vs HAVING", prompt)
+        self.assertIn("одно самостоятельное задание", prompt)
 
     @patch("fitly.api_client.is_configured", return_value=True)
     @patch("fitly.api_client.complete_json", return_value={"questions": [
@@ -128,40 +128,23 @@ class InterviewAITests(unittest.TestCase):
         {"requirement_index": 0, "question": "Опишите ваш типичный процесс проверки запроса.", "kind": "problem_solving"},
         {"requirement_index": 0, "question": "Какой результат вы получили при оптимизации PostgreSQL?", "kind": "results"},
     ]})
-    @tests.local_fallback
-    def test_generic_ai_questions_are_rejected_for_specific_fallback(self, _complete, _configured):
+    def test_generic_ai_questions_are_rejected_in_strict_mode(self, _complete, _configured):
         manager = InterviewSessionManager()
-        session = manager.start_session(["SQL и PostgreSQL"])
-        self.assertEqual(session["question_source"], "rules")
-        self.assertIn("WHERE", session["question"])
-        self.assertIn("HAVING", session["question"])
+        with self.assertRaises(Exception):
+            manager.start_session(["SQL и PostgreSQL"])
 
     @patch("fitly.api_client.is_configured", return_value=False)
-    @tests.local_fallback
-    def test_rule_questions_are_specific_for_sql_and_airflow(self, _configured):
+    def test_rule_questions_are_not_generated_without_ai(self, _configured):
         manager = InterviewSessionManager()
-        session = manager.start_session(["SQL и PostgreSQL", "Apache Airflow"])
-        questions = [session["question"]]
-        session_id = session["session_id"]
-        for _ in range(3):
-            response = manager.submit_answer(session_id, "В SQL WHERE фильтрует строки до группировки, HAVING после GROUP BY. Например, WHERE status = 'ok'.")
-            if not response["finished"]:
-                questions.append(response["next_question"])
-        joined = " ".join(questions)
-        self.assertIn("WHERE", joined)
-        self.assertIn("HAVING", joined)
-        self.assertIn("LEFT JOIN", joined)
-        self.assertIn("catchup", joined)
-        self.assertNotIn("личном опыте", joined.lower())
+        with self.assertRaises(Exception):
+            manager.start_session(["SQL и PostgreSQL", "Apache Airflow"])
 
     @patch("fitly.api_client.is_configured", return_value=True)
     @patch("fitly.api_client.complete_json", side_effect=Exception("unexpected"))
-    @tests.local_fallback
-    def test_question_generation_uses_local_fallback_on_api_error(self, _complete, _configured):
+    def test_question_generation_fails_when_ai_is_unavailable(self, _complete, _configured):
         manager = InterviewSessionManager()
-        session = manager.start_session(["Python"])
-        self.assertEqual(session["question_source"], "rules")
-        self.assertIn("резервные", session["notice"])
+        with self.assertRaises(Exception):
+            manager.start_session(["Python"])
 
 
 class RoutMyConfigurationTests(unittest.TestCase):

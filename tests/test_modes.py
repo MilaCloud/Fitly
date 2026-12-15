@@ -54,16 +54,17 @@ class ModeTests(unittest.TestCase):
                 self.assertLogs("fitly", level="WARNING") as logs:
             result = analysis.analyze(RESUME, VACANCY)
             draft = letter.generate_letter(result)
-            interview = InterviewSessionManager().start_session(["Python"])
-        self.assertNotIn("private-marker", str((result, draft, interview, logs.output)))
+            with self.assertRaises(api_client.APIClientError):
+                InterviewSessionManager().start_session(["Python"])
+        self.assertNotIn("private-marker", str((result, draft, logs.output)))
         self.assertEqual(result["analysis_mode"], "rules")
         self.assertEqual(draft["mode"], "template")
-        self.assertEqual(interview["question_source"], "rules")
+
 
     @tests.local_fallback
     def test_interview_never_changes_provider_mid_session(self):
         questions = [
-            "Что такое дескриптор в Python?", "Чем отличаются список и кортеж в Python и что лучше выбрать?",
+            "Что такое дескриптор в Python?", "В чём отличие списка от кортежа в Python?",
             "Что произойдёт при делении на ноль в Python?", "Как написать генератор квадратов на Python?",
         ]
         kinds = ("theory", "comparison", "scenario", "task")
@@ -74,30 +75,18 @@ class ModeTests(unittest.TestCase):
             started = manager.start_session(["Python"])
             self.assertEqual(started["question_source"], "ai")
             sid = started["session_id"]
-            self.assertEqual(manager._sessions[sid]["questions"][1]["text"], "Чем отличаются список и кортеж в Python?")
+            self.assertEqual(manager._sessions[sid]["questions"][1]["text"], "В чём отличие списка от кортежа в Python?")
             call.side_effect = api_client.APIClientError("offline")
             for skip in (True, False):
                 with self.assertRaises(api_client.APIClientError):
                     manager.submit_answer(sid, "тест", skip=skip)
                 self.assertEqual(manager.get_session_info(sid)["answers_submitted"], 0)
 
-    @tests.local_fallback
-    def test_local_results_never_claim_ai_verification(self):
+    def test_interview_does_not_fall_back_when_ai_is_unavailable(self):
         manager = InterviewSessionManager()
-        started = manager.start_session(["SQL", "Airflow"])
-        sid = started["session_id"]
-        self.assertFalse(started["ai_enabled"])
-        for item in manager._sessions[sid]["questions"]:
-            self.assertTrue(_is_concrete_question(item["text"]), item)
-        with patch("fitly.api_client.is_configured", return_value=True), patch("fitly.api_client.complete_json") as remote:
-            for i in range(4):
-                response = manager.submit_answer(sid, "SQL WHERE", skip=(i == 0))
-            remote.assert_not_called()
-        result = response["result"]
-        self.assertEqual(result["evaluation_mode"], "rules")
-        self.assertEqual(result["summary"]["skipped"], 1)
-        self.assertNotIn("ИИ", result["score_method"])
-        self.assertIn("точность не проверялась", result["notice"])
+        with patch("fitly.api_client.is_configured", return_value=False):
+            with self.assertRaises(api_client.APIClientError):
+                manager.start_session(["SQL", "Airflow"])
 
     @tests.local_fallback
     def test_local_bounds_do_not_silently_truncate(self):
