@@ -1,7 +1,8 @@
 """Тренажёр интервью."""
 from ... import api_client
 from ..request import HttpError
-
+import logging
+logger = logging.getLogger(__name__)
 
 def get_session(handler, session_id):
     try:
@@ -20,6 +21,7 @@ def start(handler):
     try:
         result = handler.context.interview_sessions.start_session(requirements, user_id=handler.user_id)
     except api_client.APIClientError as exc:
+        logger.error("Ошибка запуска интервью: %s", exc)
         raise HttpError(503, api_client.PUBLIC_UNAVAILABLE_MESSAGE) from exc
     handler.send_json(result)
 

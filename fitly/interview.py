@@ -48,22 +48,26 @@ _GENERIC_SOFT_SKILL_RE = re.compile(
 )
 _MULTI_TASK_QUESTION_RE = re.compile(
     r"\b(?:и как|а как|и почему|а почему|и что|а что|а также|приведите пример|"
-    r"покажите пример|пример(?:а|ы|ов)?|опишите подробно|подробно расскажите|"
+    r"покажите примеры|приведите примеры|опишите подробно|подробно расскажите|"
     r"по каким признакам|какие проверки|какие шаги|в каком случае.*и в каком)\b",
     re.I,
 )
+
 _TECHNICAL_QUESTION_CUE_RE = re.compile(
-    r"в\s+ч[её]м\s+разниц|чем\s+(?:.{1,55}?\s+)?отлича|как\s+.{1,55}?\s+отличается от|что\s+такое|как\s+работает|"
-    r"что\s+(?:произойд[её]т|будет|верн[её]т|попад[её]т|получится)|"
+    r"в\s+ч[её]м\s+разниц|чем\s+(?:.{1,55}?\s+)?отлича|как\s+.{1,55}?\s+отличается от|что\s+такое|что\s+(?:означает|значит|зада[её]т|определяет|контролирует)|как\s+работает|"
+    r"что\s+(?:произойд[её]т|будет|верн[её]т|попад[её]т|получится|выведет)|"
+    r"какое\s+(?:явление|значение|условие|свойство|поведение)|"
     r"для\s+чего|зачем|когда|сколько|какова\s+роль|какой\s+основной|каким\s+образом|"
     r"почему|при\s+каких\s+услов|в\s+каком\s+случа|"
     r"как\s+(?:написать|составить|настроить|проверить|диагностировать|исправить|оптимизировать|контролировать)|"
+    r"\bкак\b|"
     r"какой\s+(?:оператор|индекс|запрос|команд|параметр|механизм|результат|план|значени)|"
     r"какие\s+(?:ограничения|условия|проблемы|данные|команды|параметры)|"
     r"объясните|объясни|сравните|сравни|напишите|составьте|решите|разберите|"
     r"если\s+.{0,80}(?:то|что)|что\s+изменится",
     re.I,
 )
+
 
 def _is_concrete_question(question: str) -> bool:
     """Принимает один короткий технический вопрос с одной проверяемой мыслью."""
@@ -173,8 +177,24 @@ def _make_questions_with_ai(requirements: List[Dict[str, Any]], session_number: 
             question_text = re.sub(r"\s+", " ", str(item.get("question") or "")).strip()
             question_text = _single_focus(question_text)
             key = _normalise(question_text)
-            if key in seen or not _is_concrete_question(question_text):
-                raise api_client.APIClientError("Модель вернула общий или поведенческий вопрос вместо технического.")
+            if key in seen:
+                raise api_client.APIClientError("Модель вернула повторяющийся вопрос.")
+
+            if not _is_concrete_question(question_text):
+                logger.error(
+                    "Отклонён вопрос: %r | generic=%s | multi=%s | technical=%s "
+                    "| длина=%s | слов=%s | знаков вопроса=%s",
+                    question_text,
+                    bool(_GENERIC_SOFT_SKILL_RE.search(question_text)),
+                    bool(_MULTI_TASK_QUESTION_RE.search(question_text)),
+                    bool(_TECHNICAL_QUESTION_CUE_RE.search(question_text)),
+                    len(question_text),
+                    len(question_text.split()),
+                    question_text.count("?"),
+                )
+                raise api_client.APIClientError(
+                    "Модель вернула общий или поведенческий вопрос вместо технического."
+                )
             seen.add(key)
             kind = str(item.get("kind") or "theory").strip().lower()
             if kind not in QUESTION_KINDS:
