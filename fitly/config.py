@@ -17,10 +17,6 @@ PORT = int(os.environ.get("FITLY_PORT", "8000"))
 # Логирование: DEBUG, INFO, WARNING, ERROR. Запросы к серверу пишутся на уровне INFO.
 LOG_LEVEL = os.environ.get("FITLY_LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
-# Доступ к HH включается только после согласования сценария (docs/hh-import.md).
-HH_ACCESS_TOKEN = os.environ.get("FITLY_HH_ACCESS_TOKEN", "").strip()
-HH_USER_AGENT = os.environ.get("FITLY_HH_USER_AGENT", "").strip()
-
 # Лимиты входных данных.
 MAX_PDF_SIZE = 10 * 1024 * 1024
 MAX_MULTIPART_SIZE = 2 * MAX_PDF_SIZE + 128 * 1024
@@ -68,7 +64,6 @@ TRUST_PROXY = _env_flag("FITLY_TRUST_PROXY", False)
 # Ограничения частоты запросов: (запросов, окно в секундах) на пользователя или IP.
 RATE_LIMITS = {
     "register": (5, 60 * 60),       # регистраций с одного IP в час
-    "hh_import": (30, 60 * 60),     # импортов на пользователя в час
     "analyze": (30, 60 * 60),       # анализов на пользователя в час
     "interview": (60, 60 * 60),     # стартов и ответов тренажёра в час
     "letter": (30, 60 * 60),        # писем в час
