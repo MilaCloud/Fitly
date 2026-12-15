@@ -299,9 +299,13 @@ class ConcurrencyTests(ServerTestCase):
         while self.server._reject_slots.acquire(blocking=False):
             acquired += 1
         try:
-            before = threading.active_count()
-            self.server._reject(server_side)
-            self.assertEqual(threading.active_count(), before)
+            # При исчерпанном пуле сервер должен закрыть сокет синхронно,
+            # не пытаясь создать дополнительный поток. active_count() здесь
+            # не подходит: параллельные потоки сервера могут завершиться
+            # между двумя измерениями и дать нестабильный результат.
+            with patch.object(threading.Thread, "start") as start_thread:
+                self.server._reject(server_side)
+                start_thread.assert_not_called()
             client_side.settimeout(2)
             self.assertEqual(client_side.recv(1024), b"")
         finally:
