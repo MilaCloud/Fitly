@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import tests  # noqa: F401
 from fitly import analysis, api_client, config, database, letter
-from fitly.interview import InterviewSessionManager, _is_concrete_question
+from fitly.interview import InterviewSessionManager
 from tests.test_hardening import RESUME, VACANCY, ServerTestCase
 
 
