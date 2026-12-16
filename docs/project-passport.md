@@ -8,7 +8,7 @@
 | Тип продукта | Веб-сервис для соискателей |
 | Направление | HRTech |
 | Стадия | Работающий MVP, локальный запуск |
-| Репозиторий | <https://github.com/MilaCloud/Otclick-start> |
+| Репозиторий | <https://github.com/MilaCloud/Fitly> |
 
 ## 2. Команда
 

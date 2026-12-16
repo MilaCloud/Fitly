@@ -1,7 +1,6 @@
 """Регрессионные тесты исправлений: ввод резюме, уровни навыков, матрица ИИ, письмо."""
 import json
 import os
-import re
 import sqlite3
 import tempfile
 import threading
@@ -308,21 +307,14 @@ class ShortLetterTests(unittest.TestCase):
         for marker in ("СТРУКТУРА", "ЗАПРЕЩЕНО", "Не пересказывай резюме", "Не добавляй опыт"):
             self.assertIn(marker, letter.AI_INSTRUCTIONS)
 
-    def test_prompt_and_validation_use_same_length_range(self):
-        expected = "%d–%d символов" % (letter.MIN_AI_LETTER_LENGTH, letter.MAX_AI_LETTER_LENGTH)
-        self.assertIn(expected, letter.AI_INSTRUCTIONS)
-        # Других диапазонов «N–M символов» в промпте быть не должно.
-        self.assertEqual(re.findall(r"\d+–\d+ символов", letter.AI_INSTRUCTIONS), [expected])
-
-    def test_validation_accepts_bounds_and_rejects_outside(self):
+    def test_letter_has_no_character_length_limit(self):
         def body(size):
             return "Здравствуйте!\n\n" + "ф" * (size - len("Здравствуйте!\n\n"))
 
-        for size in (letter.MIN_AI_LETTER_LENGTH, letter.MAX_AI_LETTER_LENGTH):
-            self.assertEqual(len(letter._validate_ai_letter(body(size))), size)
-        for size in (letter.MIN_AI_LETTER_LENGTH - 1, letter.MAX_AI_LETTER_LENGTH + 1):
-            with self.assertRaises(api_client.APIClientError):
-                letter._validate_ai_letter(body(size))
+        for size in (13, 50, 180, 1000, 5000, 20000):
+            text = body(size)
+            self.assertEqual(len(letter._validate_ai_letter(text)), size)
+        self.assertNotRegex(letter.AI_INSTRUCTIONS, r"\d+[–-]\d+ символов")
 
     def run_ai(self, text):
         with patch.object(api_client, "is_configured", return_value=True), \
@@ -333,11 +325,11 @@ class ShortLetterTests(unittest.TestCase):
         self.fallback_logged = any("шаблон" in line for line in logs.output)
         return result
 
-    @tests.local_fallback
-    def test_long_ai_letter_falls_back_to_template(self):
-        result = self.run_ai("Здравствуйте! " + "Очень длинный текст письма. " * 80)
-        self.assertEqual(result["mode"], "template")
-        self.assertTrue(self.fallback_logged)
+    def test_long_ai_letter_is_accepted_without_length_limit(self):
+        long_letter = "Здравствуйте!\n\n" + "Факт из резюме. " * 500
+        result = self.run_ai(long_letter)
+        self.assertEqual(result["mode"], "ai")
+        self.assertEqual(result["letter"], long_letter.strip())
 
     @tests.local_fallback
     def test_ai_letter_with_cliche_falls_back_to_template(self):

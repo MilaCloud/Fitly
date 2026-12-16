@@ -7,8 +7,6 @@ import re
 import unittest
 from pathlib import Path
 
-from fitly import letter
-
 STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGES = sorted(STATIC.glob("*.html"))
 
@@ -62,9 +60,10 @@ class HeaderStabilityTests(unittest.TestCase):
 
 
 class LetterHintTests(unittest.TestCase):
-    def test_letter_page_hint_matches_ai_limits(self):
-        expected = "%d–%d символов" % (letter.MIN_AI_LETTER_LENGTH, letter.MAX_AI_LETTER_LENGTH)
-        self.assertIn(expected, read(STATIC / "letter.html"))
+    def test_letter_page_says_there_is_no_character_limit(self):
+        html = read(STATIC / "letter.html")
+        self.assertIn("Ограничения по числу символов нет", html)
+        self.assertNotRegex(html, r"\d+[–-]\d+ символов")
 
 
 class TrackerTextDisplayTests(unittest.TestCase):

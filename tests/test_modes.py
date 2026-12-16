@@ -38,14 +38,15 @@ class ModeApiTests(ServerTestCase):
 
 
 class ModeTests(unittest.TestCase):
-    def test_strict_rejects_incomplete_quality_and_invalid_letter(self):
+    def test_strict_rejects_incomplete_quality_but_accepts_short_letter(self):
         with patch("fitly.api_client.is_configured", return_value=True), \
                 patch("fitly.api_client.complete_json", return_value={"requirements": [{"text": "Python", "source_quote": "Python"}],
                                                                      "letter": "слишком коротко"}):
             with self.assertRaises(api_client.APIClientError):
                 analysis.analyze(RESUME, VACANCY)
-            with self.assertRaises(api_client.APIClientError):
-                letter.generate_letter({"job": {"title": "Python"}, "requirements": []})
+            draft = letter.generate_letter({"job": {"title": "Python"}, "requirements": []})
+            self.assertEqual(draft["mode"], "ai")
+            self.assertEqual(draft["letter"], "слишком коротко")
 
     @tests.local_fallback
     def test_service_error_is_not_exposed_or_logged(self):
